@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TOKYO SECTOR BRIEFING</title>
+  <meta name="claude:search" content="東京の街をオープンデータから SF 監視ブリーフィング風の 3D 映像にするブラウザアプリ。新宿・歌舞伎町・銀座・浅草・渋谷を巡るデモを再生し、レイヤー切替や自由カメラ、動画書き出しができる。暗い背景にシアンの発光ワイヤーフレームと四隅のテレメトリ HUD が重なる、戦術マップ風の見た目。" />
+  <meta name="description" content="東京都内の好きな街を、オープンデータから SF 監視ブリーフィング風の 3D 映像にするブラウザアプリ" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="./assets/index-C-felRPz.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BQY3ATeY.css">
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="scanlines"></div>
+  <div id="flash"></div>
+
+  <div id="hud">
+    <div class="corner tl"><pre id="hud-tl"></pre></div>
+    <div class="corner tr"><pre id="hud-tr"></pre></div>
+
+    <div class="corner bl">
+      <pre id="log"></pre>
+      <div id="layers" role="group" aria-label="レイヤー表示">
+        <button data-layer="buildings" class="on" aria-pressed="true">建物</button>
+        <button data-layer="rail" class="on" aria-pressed="true">鉄道</button>
+        <button data-layer="underground" class="on" aria-pressed="true">地下通路</button>
+        <button data-layer="pop" aria-pressed="false">人口</button>
+        <button data-layer="scan" class="on" aria-pressed="true">スキャン波</button>
+        <button data-layer="audio" class="on" aria-pressed="true">音声</button>
+      </div>
+    </div>
+
+    <div class="corner br" id="hud-br">
+      <div class="br-row">
+        <pre id="hud-br-text"></pre>
+        <div id="alt"><div id="alt-fill"></div></div>
+        <div id="compass"><span>N</span><div id="compass-needle"></div></div>
+      </div>
+      <div id="alt-label"></div>
+      <div id="credits"></div>
+    </div>
+
+    <div id="lock">
+      <i class="c c1"></i><i class="c c2"></i><i class="c c3"></i><i class="c c4"></i>
+      <div class="lock-text"><div id="lock-label"></div><div id="lock-sub"></div></div>
+    </div>
+
+    <div id="topbar">
+      <form id="search" autocomplete="off">
+        <input id="q" name="q" type="search" placeholder="東京都内の駅名・地名（例：吉祥寺、立川、北千住）" aria-label="エリア検索" />
+        <select id="radius" aria-label="範囲">
+          <option value="500">半径500m</option>
+          <option value="800" selected>半径800m</option>
+          <option value="1200">半径1.2km</option>
+        </select>
+        <button type="submit" id="go">生成</button>
+      </form>
+      <div id="controls">
+        <button id="btn-demo" title="新宿→歌舞伎町→銀座→浅草→渋谷">東京5エリア デモ</button>
+        <button id="btn-play">▶ 再生</button>
+        <button id="btn-free" aria-pressed="false">自由カメラ</button>
+        <button id="btn-share">共有リンク</button>
+        <button id="btn-rec">● 動画書き出し</button>
+        <select id="quality" aria-label="画質（スマホ・低スペック PC は中か低がおすすめ）" title="画質（自動は重いと一段ずつ下げます）">
+          <option value="auto">画質：自動</option>
+          <option value="high">画質：高</option>
+          <option value="medium">画質：中</option>
+          <option value="low">画質：低</option>
+        </select>
+      </div>
+      <div id="msg" role="status" aria-live="polite"></div>
+      <div id="loadpanel" hidden aria-live="polite"></div>
+    </div>
+  </div>
+
+  <section id="intro">
+    <div class="intro-box">
+      <div class="kicker">OPEN DATA × THREE.JS // SECTOR BRIEFING SYSTEM</div>
+      <h1>TOKYO SECTOR BRIEFING</h1>
+      <p>東京都内の好きな街を、オープンデータから SF 監視ブリーフィング風の 3D 映像にします。</p>
+      <div class="intro-actions">
+        <button id="intro-demo" class="primary">▶ 東京5エリアのデモを見る</button>
+        <form id="intro-search">
+          <input id="intro-q" type="search" placeholder="地元の駅名・地名を入力" aria-label="地元エリア" />
+          <button type="submit">地元で生成</button>
+        </form>
+      </div>
+      <p class="note">音が出ます。データは OpenStreetMap と国土地理院からその場で読み込むため、最初の表示に数十秒かかることがあります。</p>
+    </div>
+  </section>
+
+  <section id="endcard" hidden>
+    <div class="intro-box">
+      <div class="kicker">BRIEFING COMPLETE</div>
+      <h2 id="end-title"></h2>
+      <div class="intro-actions">
+        <button id="end-replay" class="primary">もう一度再生</button>
+        <button id="end-free">自由カメラで見る</button>
+        <button id="end-share">共有リンクをコピー</button>
+      </div>
+      <a id="download" hidden>動画をダウンロード</a>
+    </div>
+  </section>
+
+</body>
+</html>
