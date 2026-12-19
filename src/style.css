@@ -72,8 +72,30 @@ button[disabled] { opacity: 0.4; cursor: default; }
 #btn-rec.rec { color: #fff; background: rgba(255, 59, 48, 0.55); border-color: var(--red); }
 #btn-free[aria-pressed='true'] { background: rgba(0, 240, 255, 0.22); }
 #msg { text-align: center; font: 13px var(--jp); color: var(--amber); min-height: 1em; text-shadow: 0 0 4px #000; }
-body.playing #topbar { opacity: 0.18; transition: opacity 0.4s; }
-body.playing #topbar:hover, body.playing #topbar:focus-within { opacity: 1; }
+/* 再生中は操作バーを薄く。ただし再生／停止ボタンだけは常にはっきり見せる */
+body.playing #search, body.playing #controls > :not(#btn-play) { opacity: 0.22; transition: opacity 0.5s; }
+/* マウスを動かすと（2.5秒間）、またはバーに乗せると、全部の操作ボタンがはっきり出る */
+body.playing.pointer-active #search, body.playing.pointer-active #controls > *,
+body.playing #topbar:hover #search, body.playing #topbar:hover #controls > *,
+body.playing #topbar:focus-within #search, body.playing #topbar:focus-within #controls > * { opacity: 1; transition: opacity 0.15s; }
+body.playing.pointer-active #controls button, body.playing #topbar:hover #controls button { background: rgba(3, 12, 28, 0.9); }
+/* 再生／停止ボタン */
+#btn-play { color: #fff; border-color: var(--cyan); background: rgba(0, 240, 255, 0.16); box-shadow: 0 0 12px rgba(0, 240, 255, 0.35), inset 0 0 10px rgba(0, 240, 255, 0.2); min-width: 7.5em; font-weight: 700; }
+body.playing #btn-play { color: #fff; border-color: var(--amber); background: rgba(245, 158, 11, 0.22); box-shadow: 0 0 14px rgba(245, 158, 11, 0.55), inset 0 0 10px rgba(245, 158, 11, 0.25); }
+body.playing #btn-play:hover { background: rgba(245, 158, 11, 0.4); }
+body.clean #btn-play { display: none; }
+
+/* 左上の大きなターゲット表示 */
+#hud-target { position: relative; margin: 0 0 10px; padding: 2px 0 4px 14px; border-left: 3px solid var(--amber); }
+#hud-target[hidden] { display: none; }
+#hud-target .tgt-kicker { display: flex; gap: 14px; font: 11px/1.2 var(--mono); letter-spacing: 0.22em; color: var(--amber); text-shadow: 0 0 6px rgba(245, 158, 11, 0.6); }
+#hud-target .tgt-kicker span:first-child::before { content: '◆ '; animation: tgtblink 1s steps(2) infinite; }
+#hud-target .tgt-name { display: flex; align-items: baseline; gap: 14px; margin-top: 4px; }
+#tgt-en { font: 34px/1 var(--mono); letter-spacing: 0.08em; color: #fff; text-shadow: 0 0 10px rgba(0, 240, 255, 0.9), 0 0 26px rgba(0, 240, 255, 0.45); }
+#tgt-ja { font: 700 20px/1 var(--jp); color: var(--cyan-soft); text-shadow: 0 0 8px rgba(0, 240, 255, 0.6); }
+#hud-target.acquire #tgt-en { animation: tgtacq 0.6s ease-out; }
+@keyframes tgtblink { 50% { opacity: 0.25; } }
+@keyframes tgtacq { 0% { opacity: 0; letter-spacing: 0.5em; filter: blur(3px); } 60% { opacity: 1; filter: none; } 100% { letter-spacing: 0.08em; } }
 body.clean #topbar, body.clean #layers { display: none; }
 
 #intro, #endcard { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(3, 7, 18, 0.55), rgba(3, 7, 18, 0.92)); }
@@ -92,6 +114,8 @@ button.primary { background: rgba(0, 240, 255, 0.18); color: #fff; font-size: 16
 #download { display: inline-block; margin-top: 12px; color: var(--amber); font-size: 15px; }
 
 @media (max-width: 720px) {
+  #tgt-en { font-size: 24px; }
+  #tgt-ja { font-size: 15px; }
   pre { font-size: 11px; }
   #log { display: none; }
   .corner { padding: 12px 14px; }
@@ -109,7 +133,7 @@ button.primary { background: rgba(0, 240, 255, 0.18); color: #fff; font-size: 16
   h1 { font-size: 30px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #flash.cut, #lock { animation: none; }
+  #flash.cut, #lock, #hud-target.acquire #tgt-en, #hud-target .tgt-kicker span:first-child::before { animation: none; }
 }
 
 /* 書き出しモード（Remotion）：解像度に合わせて四隅の HUD を拡大 */

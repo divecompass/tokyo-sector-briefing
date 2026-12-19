@@ -429,7 +429,6 @@ function buildHud(shot: Shot | null, local: number): HudState {
 
   const tl = [
     `SYS.STATUS: ${status}`,
-    `TARGET: ${spec ? `${spec.sector}${spec.sector !== spec.name ? ` / ${spec.name}` : ''}` : '---'}`,
     `MODE: ${playlistKey === 'demo' ? 'DEMO // TOKYO 5 SECTORS' : playlistKey ? 'LOCAL SECTOR' : '---'}`,
     `SHOT: ${shot ? `${shots.indexOf(shot) + 1}/${shots.length} ${shot.label}` : mode === 'free' ? 'FREE CAMERA' : '---'}`,
   ];
@@ -478,6 +477,7 @@ function buildHud(shot: Shot | null, local: number): HudState {
     altNorm: Math.max(0, camera.position.y) / 2500,
     depth: u.uUnder.value > 0.05 ? depth : camera.position.y,
     lock, credits: credits(), layers,
+    target: spec ? { en: spec.sector, ja: spec.sector !== spec.name ? spec.name : '', shot: shot ? `${String(shots.indexOf(shot) + 1).padStart(2, '0')}/${String(shots.length).padStart(2, '0')}` : '' } : null,
   };
 }
 
@@ -723,6 +723,14 @@ applyQuality();
 const stage = $('#stage');
 stage.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) stage.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+
+// マウスを動かしている間は、再生中でも操作ボタンをはっきり表示する
+let pointerTimer = 0;
+addEventListener('pointermove', () => {
+  document.body.classList.add('pointer-active');
+  clearTimeout(pointerTimer);
+  pointerTimer = window.setTimeout(() => document.body.classList.remove('pointer-active'), 2500);
+});
 
 log('SYSTEM BOOT // TOKYO SECTOR BRIEFING');
 log('DATA: PLATEAU 3D TILES + OSM OVERPASS + GSI DEM // CLIENT-SIDE FETCH');

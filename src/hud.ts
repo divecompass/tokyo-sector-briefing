@@ -9,12 +9,18 @@ export interface HudState {
   lock: { x: number; y: number; visible: boolean; label: string; sub: string } | null;
   credits: string[];
   layers: string[];
+  /** 左上の大きなターゲット表示 */
+  target: { en: string; ja: string; shot: string } | null;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 
 export class Hud {
   private tl = $('#hud-tl');
+  private tgt = $('#hud-target');
+  private tgtEn = $('#tgt-en');
+  private tgtJa = $('#tgt-ja');
+  private tgtShot = $('#tgt-shot');
   private tr = $('#hud-tr');
   private br = $('#hud-br-text');
   private credits = $('#credits');
@@ -68,6 +74,18 @@ export class Hud {
 
   update(s: HudState) {
     setText(this.tl, s.tl.join('\n'));
+    this.tgt.hidden = !s.target;
+    if (s.target) {
+      if (this.tgtEn.textContent !== s.target.en) {
+        // 対象が変わったときだけ、ロックオン風に一瞬光らせる
+        this.tgt.classList.remove('acquire');
+        void this.tgt.offsetWidth;
+        this.tgt.classList.add('acquire');
+      }
+      setText(this.tgtEn, s.target.en);
+      setText(this.tgtJa, s.target.ja);
+      setText(this.tgtShot, s.target.shot ? `SHOT ${s.target.shot}` : '');
+    }
     setText(this.tr, s.tr.join('\n'));
     setText(this.br, s.br.join('\n'));
     this.compass.style.transform = `rotate(${-s.heading}deg)`;
@@ -106,7 +124,32 @@ export function drawHud(g: CanvasRenderingContext2D, w: number, h: number, s: Hu
   }
   g.fillStyle = cyan;
   g.textAlign = 'left';
-  s.tl.forEach((l, i) => g.fillText(l, pad, pad + i * lh));
+  let ty = pad;
+  if (s.target) {
+    g.fillStyle = '#f59e0b';
+    g.font = `${Math.round(11 * k)}px "Share Tech Mono", monospace`;
+    g.fillText(`TARGET LOCK${s.target.shot ? '  //  SHOT ' + s.target.shot : ''}`, pad + 10 * k, ty);
+    ty += 16 * k;
+    g.fillStyle = '#ffffff';
+    g.shadowBlur = 14 * k;
+    const big = Math.round(34 * k);
+    g.font = `${big}px "Share Tech Mono", "Noto Sans JP", monospace`;
+    g.fillText(s.target.en, pad + 10 * k, ty);
+    const wEn = g.measureText(s.target.en).width;
+    if (s.target.ja) {
+      g.font = `700 ${Math.round(20 * k)}px "Noto Sans JP", sans-serif`;
+      g.fillStyle = '#7df9ff';
+      g.fillText(s.target.ja, pad + 10 * k + wEn + 14 * k, ty + big * 0.38);
+    }
+    g.fillStyle = '#f59e0b';
+    g.shadowBlur = 0;
+    g.fillRect(pad, pad + 2 * k, 3 * k, 16 * k + big);
+    g.shadowBlur = 6 * k;
+    ty += big + 10 * k;
+    g.font = `${fs}px "Share Tech Mono", "Noto Sans JP", monospace`;
+    g.fillStyle = cyan;
+  }
+  s.tl.forEach((l, i) => g.fillText(l, pad, ty + i * lh));
   g.textAlign = 'right';
   s.tr.forEach((l, i) => g.fillText(l, w - pad, pad + i * lh));
   // 左下：レイヤー状態とログ
