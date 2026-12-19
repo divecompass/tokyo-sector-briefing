@@ -7,7 +7,8 @@ const STEPS: [string, string][] = [
   ['station', '駅を探す（国土数値情報）'],
   ['dem', '標高（国土地理院）'],
   ['plateau', '建物の3Dモデル（PLATEAU）'],
-  ['osm', '道路・地下通路（OpenStreetMap）'],
+  ['road', '道路（国土地理院 道路中心線）'],
+  ['osm', '歩道・駅の出口・校門（OpenStreetMap）'],
   ['mall', '地下街（PLATEAU）'],
   ['build', '3D表示を生成'],
 ];
@@ -59,21 +60,23 @@ export class LoadPanel {
     let x: RegExpMatchArray | null;
     if (m.includes('CACHE HIT')) {
       this.cached = true;
-      for (const id of ['dem', 'plateau', 'osm', 'mall']) this.set(id, 'done', '保存済みデータ');
+      for (const id of ['dem', 'plateau', 'road', 'osm', 'mall']) this.set(id, 'done', '保存済みデータ');
       this.set('build', 'run');
     } else if (m.includes('FETCH GSI DEM')) this.set('dem', 'run');
     else if (m.includes('DEM ELEV')) this.set('dem', 'done');
     else if (m.includes('DEM UNAVAILABLE')) this.set('dem', 'skip', '取得できず（平らな地面で代用）');
     else if (m.startsWith('PLATEAU //')) this.set('plateau', 'run');
+    else if ((x = m.match(/^GSI ROADS (\d+)/))) this.set('road', +x[1] ? 'done' : 'skip', +x[1] ? `${x[1]} 本` : 'データなし');
+    else if (m.startsWith('GSI ROADS UNAVAILABLE')) this.set('road', 'skip', '取得できず');
     else if ((x = m.match(/^PLATEAU DECODE (\d+)\/(\d+)/))) this.set('plateau', 'run', `${x[1]} / ${x[2]} タイル`);
     else if (m.startsWith('PLATEAU READY')) this.set('plateau', 'done', (m.match(/(\d+) BUILDINGS/)?.[1] ?? '') + ' 棟');
     else if (/PLATEAU FAILED|PLATEAU: NO/.test(m)) this.set('plateau', 'skip', '対象外（OpenStreetMap の建物で代用）');
-    else if (m.startsWith('FETCH OSM')) this.set('osm', 'run');
+    else if (m.startsWith('FETCH OSM')) { this.set('osm', 'run'); this.set('road', 'run'); }
     else if ((x = m.match(/^QUERY (\S+)(?: \(RETRY (\d+)\))?/))) this.set('osm', 'run', x[2] ? `再試行 ${x[2]} 回目（${x[1]}）` : `問い合わせ中（${x[1]}）`);
     else if ((x = m.match(/^BUSY \d+ \/\/ WAIT (\d+)s/))) this.set('osm', 'run', `サーバー混雑のため ${x[1]} 秒待って再試行`);
     else if ((x = m.match(/^LINK ERROR .* WAIT (\d+)s/))) this.set('osm', 'run', `接続できず ${x[1]} 秒後に再試行`);
     else if (m.startsWith('OSM ELEMENTS')) this.set('osm', 'done');
-    else if (m.startsWith('OSM TIMEOUT')) this.set('osm', 'skip', '混雑のため省略（裏で取り直し、次回は表示）');
+    else if (m.startsWith('OSM TIMEOUT')) this.set('osm', 'skip', '混雑のため省略（道路は国土地理院で表示。裏で取り直し）');
     else if (m.startsWith('OSM UNAVAILABLE')) this.set('osm', 'skip', '取得できず省略（建物・鉄道は表示）');
     else if (m.startsWith('PLATEAU UNDERGROUND MALL //')) this.set('mall', 'run');
     else if ((x = m.match(/^UNDERGROUND DECODE (\d+)\/(\d+)/))) this.set('mall', 'run', `${x[1]} / ${x[2]} タイル`);

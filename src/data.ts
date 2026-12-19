@@ -12,6 +12,10 @@ export type XZ = [number, number];
 export interface Building { ring: XZ[]; height: number; minHeight: number; id: number }
 export interface Polyline { pts: XZ[]; kind: string; depth: number; name?: string; color?: string; estimated?: boolean }
 export interface Station { x: number; z: number; name: string }
+/** 駅の出入口（改札を出た先）・門・建物の入口（OSM） */
+export interface Entrance { x: number; z: number; kind: 'exit' | 'gate' | 'door'; name?: string; main?: boolean }
+/** 学校の敷地（OSM amenity=school） */
+export interface SchoolArea { ring: XZ[]; name: string }
 
 export interface AreaData {
   center: LatLng;
@@ -27,8 +31,11 @@ export interface AreaData {
   plateau?: PlateauMesh | null; // PLATEAU 建築物モデル（あれば OSM 建物の代わりに使う）
   mall?: PlateauMesh | null; // PLATEAU 地下街モデル（LOD4）
   osm?: boolean; // false = OpenStreetMap を取得できず省略した
+  gsiRoads?: boolean; // 道路を国土地理院の道路中心線から取った
   railSource?: 'osm' | 'n02';
   pop?: import('./popmesh').PopCell[];
+  entrances?: Entrance[];
+  schoolAreas?: SchoolArea[];
 }
 
 export type Progress = (msg: string) => void;
@@ -146,10 +153,12 @@ export function serializeArea(a: AreaData) {
   const pts = (p: XZ[]) => p.map(([x, z]) => [r(x), r(z)]);
   const pl = (l: Polyline[]) => l.map((x) => ({ ...x, pts: pts(x.pts) }));
   return JSON.stringify({
-    center: a.center, radius: a.radius, osmTimestamp: new Date().toISOString().slice(0, 10), plateau: !!a.plateau, mall: !!a.mall,
+    center: a.center, radius: a.radius, gsiRoads: !!a.gsiRoads, osmTimestamp: new Date().toISOString().slice(0, 10), plateau: !!a.plateau, mall: !!a.mall,
     buildings: a.buildings.map((b) => ({ ...b, ring: pts(b.ring), height: r(b.height) })),
     rails: pl(a.rails), underground: pl(a.underground), roads: pl(a.roads), water: pl(a.water),
     stations: a.stations.map((s) => ({ ...s, x: r(s.x), z: r(s.z) })),
+    entrances: (a.entrances ?? []).map((e) => ({ ...e, x: r(e.x), z: r(e.z) })),
+    schoolAreas: (a.schoolAreas ?? []).map((s) => ({ ...s, ring: pts(s.ring) })),
     dem: { n: a.dem.n, min: a.dem.min, max: a.dem.max, data: Array.from(a.dem.data, (v) => Math.round(v * 100) / 100) },
   });
 }
@@ -157,7 +166,10 @@ export function serializeArea(a: AreaData) {
 /** PLATEAU が揃ってから OSM をこれ以上待たない時間 */
 export const OSM_GRACE_MS = 45000;
 
-export async function loadArea(center: LatLng, radius: number, log: Progress, split = 1, usePlateau = true): Promise<AreaData> {
+export async function loadArea(center: LatLng, radius: number, log: Progress, split = 1, usePlateau = true, osmBuildings?: boolean): Promise<AreaData> {
+  // PLATEAU で建物が取れる場所では、OSM の建物（いちばん重い部分）は取らない → 道路などが速く確実に届く
+  const covered = plateauCovers(center.lat, center.lng);
+  const wantBuildings = osmBuildings ?? !(usePlateau && covered);
   const frame = new LocalFrame(center);
   const b = frame.bbox(radius);
   // split>1 のときは範囲を split×split に分けて順に取得（重いエリアのタイムアウト対策）
@@ -168,14 +180,21 @@ export async function loadArea(center: LatLng, radius: number, log: Progress, sp
       const w0 = b.w + ((b.e - b.w) * j) / split, w1 = b.w + ((b.e - b.w) * (j + 1)) / split;
       boxes.push(`${s0.toFixed(6)},${w0.toFixed(6)},${s1.toFixed(6)},${w1.toFixed(6)}`);
     }
-  const query = (bb: string) => `[out:json][timeout:180][bbox:${bb}];
-(
+  const buildingQuery = `
   way["building"];
-  relation["building"]["type"="multipolygon"];
+  relation["building"]["type"="multipolygon"];`;
+  const query = (bb: string, buildingsToo = wantBuildings) => `[out:json][timeout:180][bbox:${bb}];
+(${buildingsToo ? buildingQuery : ''}
   way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge|tram)$"];
   node["railway"="station"];
   node["public_transport"="station"];
   way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|pedestrian|living_street)$"];
+  way["highway"~"^(service|footway|path|steps|cycleway|track)$"];
+  node["railway"~"^(subway_entrance|train_station_entrance)$"];
+  node["entrance"];
+  node["barrier"~"^(gate|entrance)$"];
+  way["amenity"="school"];
+  relation["amenity"="school"];
   way["highway"~"^(footway|corridor|steps|path)$"]["level"];
   way["highway"~"^(footway|corridor|steps|path)$"]["tunnel"];
   way["highway"~"^(footway|corridor|steps)$"]["indoor"];
@@ -187,12 +206,13 @@ export async function loadArea(center: LatLng, radius: number, log: Progress, sp
 out geom qt;`;
 
   log('FETCH OSM // BUILDINGS + RAIL + PASSAGES');
+  const gsiPromise = loadGsiRoads(frame, radius, log).catch((e) => { log(`GSI ROADS UNAVAILABLE (${(e as Error).message})`); return [] as Polyline[]; });
   const demPromise = loadDEM(frame, radius, log).catch((e) => {
     log(`DEM UNAVAILABLE (${(e as Error).message}) → FLAT`);
     return DEM.flat(frame, radius);
   });
   // PLATEAU は標高データが揃ってから（高さ基準の補正に使う）、OSM と並行して取得
-  const plateauPromise: Promise<PlateauMesh | null> = usePlateau && plateauCovers(center.lat, center.lng)
+  const plateauPromise: Promise<PlateauMesh | null> = usePlateau && covered
     ? demPromise.then((dem) => loadPlateau(frame, radius, dem, log, LOD2_RADIUS)).catch((e) => { log(`PLATEAU FAILED (${(e as Error).message}) → OSM BUILDINGS`); return null; })
     : Promise.resolve(null);
   const fetchOsm = async () => {
@@ -229,6 +249,8 @@ out geom qt;`;
   const roads: Polyline[] = [];
   const water: Polyline[] = [];
   const stations: Station[] = [];
+  const entrances: Entrance[] = [];
+  const schoolAreas: SchoolArea[] = [];
   const seenStation = new Set<string>();
 
   const proj = (g: { lat: number; lon: number }[]): XZ[] => g.map((p) => frame.project(p.lat, p.lon));
@@ -237,12 +259,26 @@ out geom qt;`;
     const t = el.tags || {};
     if (el.type === 'node') {
       if (el.lat == null || el.lon == null) continue;
+      // 駅の出入口・門・入口
+      const isExit = /^(subway_entrance|train_station_entrance)$/.test(t.railway || '') || t.entrance === 'exit' || t.public_transport === 'entrance';
+      if (isExit || t.barrier || (t.entrance && t.railway !== 'station')) {
+        const [x, z] = frame.project(el.lat, el.lon);
+        const nm = t.name || t.ref || t['name:ja'] || '';
+        const kind: Entrance['kind'] = isExit ? 'exit' : t.barrier ? 'gate' : 'door';
+        entrances.push({ x, z, kind, name: nm || undefined, main: t.entrance === 'main' || /正門|表門/.test(nm) || undefined });
+        continue;
+      }
       const name = t.name || t['name:en'] || '';
       if (!name || seenStation.has(name)) continue;
       seenStation.add(name);
       const [x, z] = frame.project(el.lat, el.lon);
       stations.push({ x, z, name });
       continue;
+    }
+    if (t.amenity === 'school') {
+      const rings = el.geometry ? [el.geometry] : (el.members || []).filter((m) => m.role === 'outer' && m.geometry).map((m) => m.geometry!);
+      for (const r of rings) if (r.length >= 4) schoolAreas.push({ ring: proj(r), name: t.name || '' });
+      if (!t.building || !wantBuildings) continue;
     }
     if (t.building || t['building:part']) {
       const rings: { lat: number; lon: number }[][] = [];
@@ -285,9 +321,13 @@ out geom qt;`;
         if (isUnder || (isTunnel && passage)) {
           const d = level != null && level < 0 ? Math.abs(level) * 6 : 8;
           for (const g of geoms) underground.push({ pts: proj(g), kind: 'passage', depth: d });
+        } else if (!t.indoor && t.highway !== 'corridor' && t.access !== 'private' && t.access !== 'no') {
+          // 地上の歩道・小道・階段（通学路の計算に使う）
+          for (const g of geoms) roads.push({ pts: proj(g), kind: t.highway === 'steps' ? 'steps' : 'footway', depth: 0 });
         }
         continue;
       }
+      if (t.access === 'private' || t.access === 'no') continue;
       if (isTunnel) continue;
       for (const g of geoms) roads.push({ pts: proj(g), kind: t.highway || 'road', depth: 0 });
       continue;
@@ -304,7 +344,26 @@ out geom qt;`;
   const mall = usePlateau
     ? await loadUnderground(frame, radius, plateau?.shift ?? 36.5 + dem.min, log).catch((e) => { log(`UNDERGROUND MALL FAILED (${(e as Error).message})`); return null; })
     : null;
-  return { center, radius, frame, buildings, rails, underground, roads, water, stations, dem, plateau, mall, osm: osmOk };
+  // PLATEAU が取れなかったときだけ、OSM の建物を取りにいく
+  if (!plateau && !wantBuildings && osmOk) {
+    log('PLATEAU MISSING // FETCH OSM BUILDINGS');
+    for (const bb of boxes)
+      for (const el of await overpass(`[out:json][timeout:180][bbox:${bb}];(${buildingQuery});out geom qt;`, log)) {
+        const t = el.tags || {};
+        const rings: { lat: number; lon: number }[][] = [];
+        if (el.type === 'way' && el.geometry) rings.push(el.geometry);
+        else if (el.type === 'relation' && el.members) for (const m of el.members) if (m.role === 'outer' && m.geometry) rings.push(m.geometry);
+        if (t.location === 'underground' || (parseLevel(t.level) ?? 0) < 0) continue;
+        const h = buildingHeight(t, el.id);
+        const mh = parseFloat(t.min_height || '') || 0;
+        for (const r of rings) if (r.length >= 4) buildings.push({ ring: proj(r), height: h, minHeight: mh, id: el.id });
+      }
+  }
+  log(`ENTRANCES ${entrances.filter((e) => e.kind === 'exit').length} EXITS / ${entrances.filter((e) => e.kind === 'gate').length} GATES // SCHOOL GROUNDS ${schoolAreas.length}`);
+  // 車道は国土地理院の道路中心線を使い、OSM からは歩道・路地・構内の道など国土地理院に無いものだけ足す
+  const gsi = await gsiPromise;
+  const merged = gsi.length ? [...gsi, ...roads.filter((r) => /^(footway|steps|path|pedestrian|service|track|cycleway|living_street)$/.test(r.kind))] : roads;
+  return { center, radius, frame, buildings, rails, underground, roads: merged, water, stations, entrances, schoolAreas, dem, plateau, mall, osm: osmOk, gsiRoads: gsi.length > 0 };
 }
 
 // ---------- 国土地理院 標高タイル ----------
@@ -389,6 +448,37 @@ async function loadDEMLayer(frame: LocalFrame, radius: number, log: Progress, z:
   for (let k = 0; k < out.length; k++) if (!Number.isFinite(out[k])) out[k] = min;
   log(`DEM ELEV ${min.toFixed(1)}m – ${max.toFixed(1)}m`);
   return new DEM(frame, radius, N, out, min, max);
+}
+
+// ---------- 国土地理院 道路中心線（ベクトルタイル）----------
+// 細い道（幅3m未満）や構内の道（庭園路）まで入っていて、OSM より安定して取れる。通学路の計算の土台にする。
+const GSI_ROAD_KIND: Record<string, string> = { 高速自動車国道等: 'motorway', 国道: 'primary', 都道府県道: 'secondary' };
+export async function loadGsiRoads(frame: LocalFrame, radius: number, log: Progress): Promise<Polyline[]> {
+  const z = 16;
+  const b = frame.bbox(radius);
+  const tx = (lng: number) => Math.floor(((lng + 180) / 360) * 2 ** z);
+  const ty = (lat: number) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
+  const jobs: Promise<Polyline[]>[] = [];
+  for (let x = tx(b.w); x <= tx(b.e); x++)
+    for (let y = ty(b.n); y <= ty(b.s); y++)
+      jobs.push(
+        fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_rdcl/${z}/${x}/${y}.geojson`)
+          .then((r) => (r.ok ? r.json() : r.status === 404 ? { features: [] } : Promise.reject(new Error('rdcl ' + r.status))))
+          .then((j: { features: Array<{ properties: Record<string, string | number>; geometry: { type: string; coordinates: number[][] | number[][][] } }> }) => {
+            const out: Polyline[] = [];
+            for (const f of j.features) {
+              const p = f.properties;
+              if (p.state === 'トンネル' || p.motorway === 1) continue;
+              const kind = GSI_ROAD_KIND[p.rdCtg as string] ?? (p.type === '庭園路' ? 'footway' : p.rnkWidth === '3m未満' ? 'path' : 'residential');
+              const lines = f.geometry.type === 'MultiLineString' ? (f.geometry.coordinates as number[][][]) : [f.geometry.coordinates as number[][]];
+              for (const l of lines) out.push({ pts: l.map(([lng, lat]) => frame.project(lat, lng)), kind, depth: 0 });
+            }
+            return out;
+          }),
+      );
+  const all = (await Promise.allSettled(jobs)).flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  log(`GSI ROADS ${all.length} (${jobs.length} TILES)`);
+  return all;
 }
 
 async function fetchDemTile(z: number, x: number, y: number, layer: string): Promise<Float32Array> {

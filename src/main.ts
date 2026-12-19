@@ -87,9 +87,9 @@ function credits(): string[] {
   if (d?.plateau) out.push(`3D都市モデル（Project PLATEAU）（国土交通省）を加工して作成${d.mall ? '（建築物・地下街）' : ''}`);
   const schoolMode = playlistKey.startsWith('school:') && current === cities.get(playlistKey);
   if (n02 || schoolMode) out.push(`出典：国土数値情報（${[n02 ? '鉄道データ' : '', schoolMode ? '学校データ' : ''].filter(Boolean).join('・')}）（国土交通省）を加工して作成`);
-  out.push('出典：国土地理院（標高タイルを加工して作成）');
+  out.push(`出典：国土地理院（標高タイル${d?.gsiRoads ? '・道路中心線' : ''}を加工して作成）`);
   if (d?.osm !== false) {
-    const osm = [d?.plateau ? null : '建物', n02 ? null : '鉄道・駅', '道路', '地下通路'].filter(Boolean).join('・');
+    const osm = [d?.plateau ? null : '建物', n02 ? null : '鉄道・駅', d?.gsiRoads ? '歩道・駅の出口・校門' : '道路', '地下通路'].filter(Boolean).join('・');
     out.push(`© OpenStreetMap contributors（${osm}）`);
   }
   if (d?.pop?.length) out.push('出典：政府統計の総合窓口(e-Stat)「令和2年国勢調査」500mメッシュ（総務省統計局）を加工して作成');
@@ -124,7 +124,7 @@ function ensureCity(key: string): Promise<City> {
       // 道路（OSM）を省略したときは、裏で取り直して次回のために保存し直す
       if (data.osm === false) {
         const { plateau, mall } = data;
-        loadArea(spec.center, spec.radius, () => {}, 1, false)
+        loadArea(spec.center, spec.radius, () => {}, 1, false, false)
           .then((o) => cachePut(key, { ...o, plateau, mall, osm: true }))
           .then(() => log(`${spec.sector}: OSM RETRIEVED IN BACKGROUND // CACHE UPDATED FOR NEXT TIME`))
           .catch(() => log(`${spec.sector}: OSM BACKGROUND RETRY FAILED`));
@@ -495,14 +495,16 @@ function targetFor(spec: AreaSpec, st: City['stats'] | undefined, shot: Shot | n
   const len = st?.routeLength ?? 0;
   const walk = len ? `${Math.round(len)}m・徒歩約${walkMinutes(len)}分` : '';
   const role = mode === 'play' && lastCam ? lastCam.role : 'school';
-  if (role === 'station') return { kicker: 'TARGET LOCK // STATION', en: station, ja: '', sub: `学校（${school}）まで ${walk}`, shot: no };
-  if (role === 'route') return { kicker: 'TARGET LOCK // ROUTE', en: '通学路', ja: '', sub: `${station} → ${school}　${walk}`, shot: no };
+  const exit = st?.routeExit ? `${station} ${st.routeExit}` : station;
+  const gate = st?.routeGate ? `${school} ${st.routeGate}` : school;
+  if (role === 'station') return { kicker: 'TARGET LOCK // STATION', en: station, ja: '', sub: `${st?.routeExit ? st.routeExit + ' から ' : ''}${gate}まで ${walk}`, shot: no };
+  if (role === 'route') return { kicker: 'TARGET LOCK // ROUTE', en: '通学路', ja: '', sub: `${exit} → ${gate}　${walk}${st?.routeOnRoads === false ? '（道路データなし・直線）' : ''}`, shot: no };
   if (role === 'other') {
     const lbl = lastCam?.focusLabel ?? '';
     const ja = lbl === 'CROSS SECTION' ? '地下の断面図' : lbl === 'WALKTHROUGH' ? '地下街ウォークスルー' : '地下の通路';
     return { kicker: `TARGET LOCK // ${lbl || 'SUBSURFACE'}`, en: station, ja, sub: '', shot: no };
   }
-  return { kicker: 'TARGET LOCK // SCHOOL', en: school, ja: '', sub: walk ? `最寄り駅 ${station} から ${walk}` : '', shot: no };
+  return { kicker: 'TARGET LOCK // SCHOOL', en: school, ja: '', sub: walk ? `最寄り駅 ${exit} から ${walk}` : '', shot: no };
 }
 
 // ---------------- あなたの学校と駅 ----------------
@@ -556,7 +558,7 @@ async function runSchool(pick: School | null, preset?: { school: Place; station:
     panelKey = spec.key;
     const c = cities.get(spec.key) ?? (await ensureCity(spec.key));
     panel.done();
-    log(`ROUTE ${station.name} → ${school.name} ${Math.round(c.stats.routeLength)}m ${c.stats.routeOnRoads ? 'ON ROADS' : 'STRAIGHT (NO ROAD DATA)'}`);
+    log(`ROUTE ${station.name} ${c.stats.routeExit || '(NO EXIT DATA)'} → ${school.name} ${c.stats.routeGate || '(NO GATE DATA)'} ${Math.round(c.stats.routeLength)}m ${c.stats.routeOnRoads ? 'ON ROADS' : 'STRAIGHT (NO ROAD DATA)'}`);
     await play(localShots(spec.key, c.stats.tier, true), spec.key);
   } catch (e) {
     const m = (e as Error).message || String(e);
