@@ -1,6 +1,8 @@
 # TOKYO SECTOR BRIEFING
 
 東京都内の街を、オープンデータから「SF監視ブリーフィング風」の3D映像にするブラウザアプリです。
+
+**公開版：https://divecompass.github.io/tokyo-sector-briefing/**
 仕様書「Tokyo Sci-Fi Briefing Web App 技術・演出リファレンス仕様書」の Phase 1〜5 を、Vite + TypeScript + three.js で実装しています。
 
 ## 動かし方
@@ -109,3 +111,7 @@ public/data/     デモ5エリアの同梱データ（OSM・標高の JSON、PLA
 public/static/   国土数値情報（鉄道）・e-Stat（人口）の東京都分
 remotion/        Remotion 書き出しプロジェクト
 ```
+
+## 公開（GitHub Pages）
+
+`npm run build` で作った `dist/` を `gh-pages` ブランチに置いて公開しています。
