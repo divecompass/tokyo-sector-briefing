@@ -8,8 +8,9 @@ import { createUniforms } from './shaders';
 import { loadArea, loadBaked, serializeArea, LOD2_RADIUS } from './data';
 import { packPlateau, loadPlateau, loadUnderground, type PlateauMesh } from './plateau';
 import { buildCity, type City } from './city';
-import { geocodeSchool, fmtLat, fmtLng } from './geo';
-import { findStation, nearestStation } from './rail';
+import { fmtLat, fmtLng } from './geo';
+import { nearestStation } from './rail';
+import { loadSchools, searchSchools, decideSchool, type School } from './schools';
 import { PRESETS, DEMO_SHOTS, localShots, evalShot, revealAt, walkMinutes, BAR, type AreaSpec, type Place, type Shot, type CamState } from './sequence';
 import { BriefingAudio, encodeWav } from './audio';
 import { Hud, type HudState } from './hud';
@@ -84,7 +85,8 @@ function credits(): string[] {
   const out: string[] = [];
   const n02 = d?.railSource === 'n02';
   if (d?.plateau) out.push(`3D都市モデル（Project PLATEAU）（国土交通省）を加工して作成${d.mall ? '（建築物・地下街）' : ''}`);
-  if (n02) out.push('出典：国土数値情報（鉄道データ）（国土交通省）を加工して作成');
+  const schoolMode = playlistKey.startsWith('school:') && current === cities.get(playlistKey);
+  if (n02 || schoolMode) out.push(`出典：国土数値情報（${[n02 ? '鉄道データ' : '', schoolMode ? '学校データ' : ''].filter(Boolean).join('・')}）（国土交通省）を加工して作成`);
   out.push('出典：国土地理院（標高タイルを加工して作成）');
   if (d?.osm !== false) {
     const osm = [d?.plateau ? null : '建物', n02 ? null : '鉄道・駅', '道路', '地下通路'].filter(Boolean).join('・');
@@ -515,32 +517,42 @@ function schoolSpec(school: Place, station: Place): AreaSpec {
   return { key, name: school.name, sector: school.name, center, radius, school, station };
 }
 
-/** あなたの学校名と駅名から生成。駅名が空欄なら学校に一番近い駅 */
-async function runSchool(schoolQ: string, stationQ: string, preset?: { school: Place; station: Place }) {
+/** 学校が決まったら、最寄り駅は国土数値情報の駅から自動で決める */
+async function stationFor(school: Place): Promise<Place & { lines: string[]; dist: number }> {
+  const hit = await nearestStation(school);
+  if (!hit) throw new Error('近くの駅が見つかりません');
+  const dist = Math.hypot((school.lat - hit.lat) * 111000, (school.lng - hit.lng) * 91000);
+  return { lat: hit.lat, lng: hit.lng, name: hit.name, lines: hit.lines, dist };
+}
+
+function showStation(text: string) {
+  for (const id of ['#q-station', '#intro-station']) $(id).textContent = text;
+}
+
+/** 中学校（一覧から決まったもの）で生成。preset は共有リンクから */
+async function runSchool(pick: School | null, preset?: { school: Place; station: Place }) {
   msg('');
   document.body.classList.remove('playing');
-  panel.start(preset?.school.name ?? schoolQ.trim());
+  const name = preset?.school.name ?? pick?.n ?? '';
+  panel.start(name);
   $('#intro').hidden = true;
   try {
     let school: Place, station: Place;
     if (preset) ({ school, station } = preset);
-    else {
-      const g = await geocodeSchool(schoolQ);
-      school = { lat: g.lat, lng: g.lng, name: g.name };
-      panel.found('school', `${g.name}（${g.source}）`);
-      const sq = stationQ.trim();
-      const hit = sq ? await findStation(sq, school) : await nearestStation(school);
-      if (!hit) throw new Error(sq ? `「${sq}」という駅が東京都内に見つかりません。駅名だけ（例：北品川）で入力してください` : '近くの駅が見つかりません');
-      station = { lat: hit.lat, lng: hit.lng, name: hit.name };
-      panel.found('station', `${hit.name}${sq ? '' : '（学校に一番近い駅）'}・${hit.lines.slice(0, 3).join('／')}`);
-    }
+    else if (pick) {
+      school = { lat: pick.c[1], lng: pick.c[0], name: pick.n };
+      panel.found('school', `${pick.n}（${pick.a}）・国土数値情報`);
+      const st = await stationFor(school);
+      station = st;
+      panel.found('station', `${st.name}（学校から直線 約${Math.round(st.dist)}m）・${st.lines.slice(0, 3).join('／')}`);
+    } else throw new Error('中学校を候補から選んでください');
     const d = Math.hypot((school.lat - station.lat) * 111000, (school.lng - station.lng) * 91000);
-    if (d > 2600) throw new Error(`${station.name}は${school.name}から約${(d / 1000).toFixed(1)}km 離れています。学校から歩ける最寄り駅を入力してください`);
+    if (d > 2600) throw new Error(`${school.name}から一番近い駅（${station.name}）まで約${(d / 1000).toFixed(1)}km あり、歩ける範囲に駅がありません`);
     const spec = schoolSpec(school, station);
     specs.set(spec.key, spec);
-    $<HTMLInputElement>('#q').value = $<HTMLInputElement>('#intro-q').value = school.name;
-    $<HTMLInputElement>('#q-station').value = $<HTMLInputElement>('#intro-station').value = station.name.replace(/駅$/, '');
-    panel.setName(`${school.name} ／ ${station.name}（範囲 半径${spec.radius}m）`);
+    for (const c of combos) c.set(school.name);
+    showStation(`最寄り駅：${station.name}（自動）`);
+    panel.setName(`${school.name} ／ 最寄り駅 ${station.name}（範囲 半径${spec.radius}m）`);
     panelKey = spec.key;
     const c = cities.get(spec.key) ?? (await ensureCity(spec.key));
     panel.done();
@@ -552,6 +564,81 @@ async function runSchool(schoolQ: string, stationQ: string, preset?: { school: P
     log(`ERROR ${m}`);
   }
 }
+
+// ---------------- 中学校名の入力（候補から選ぶ）----------------
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+class SchoolCombo {
+  picked: School | null = null;
+  private hits: School[] = [];
+  private active = -1;
+  constructor(private input: HTMLInputElement, private list: HTMLUListElement, private onSubmit: (s: School) => void) {
+    input.addEventListener('input', () => { this.picked = null; this.update(); });
+    input.addEventListener('focus', () => { if (input.value && !this.picked) this.update(); });
+    input.addEventListener('blur', () => setTimeout(() => this.close(), 150));
+    input.addEventListener('keydown', (e) => {
+      if (this.list.hidden || !this.hits.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.active = (this.active + (e.key === 'ArrowDown' ? 1 : -1) + this.hits.length) % this.hits.length;
+        this.render();
+      } else if (e.key === 'Enter' && this.active >= 0) {
+        e.preventDefault();
+        this.choose(this.hits[this.active], true);
+      } else if (e.key === 'Escape') this.close();
+    });
+    // pointerdown にすると blur より先に選べる（スマホでも同じ）
+    list.addEventListener('pointerdown', (e) => {
+      const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
+      if (!li) return;
+      e.preventDefault();
+      this.choose(this.hits[+li.dataset.i!], false);
+    });
+  }
+  set(name: string) { this.input.value = name; this.close(); }
+  private async update() {
+    const q = this.input.value;
+    const all = await loadSchools().catch(() => [] as School[]);
+    if (q !== this.input.value) return;
+    this.hits = searchSchools(all, q);
+    this.active = -1;
+    this.render(q.trim() ? `「${q.trim()}」に合う東京都内の中学校が見つかりません` : '');
+  }
+  private render(empty = '') {
+    const l = this.list;
+    if (!this.hits.length) {
+      l.innerHTML = empty ? `<li class="empty">${esc(empty)}</li>` : '';
+      l.hidden = !empty;
+    } else {
+      l.innerHTML = this.hits
+        .map((h, i) => `<li role="option" data-i="${i}" aria-selected="${i === this.active}"><span>${esc(h.n)}</span><small>${esc(h.a.replace(/[0-9０-９].*$/, ''))}</small></li>`)
+        .join('');
+      l.hidden = false;
+    }
+    this.input.setAttribute('aria-expanded', String(!l.hidden));
+  }
+  close() { this.list.hidden = true; this.input.setAttribute('aria-expanded', 'false'); }
+  private async choose(s: School, go: boolean) {
+    this.picked = s;
+    for (const c of combos) { c.input.value = s.n; c.picked = s; c.close(); }
+    showStation('最寄り駅：探しています…');
+    const st = await stationFor({ lat: s.c[1], lng: s.c[0], name: s.n }).catch(() => null);
+    if (this.picked === s) showStation(st ? `最寄り駅：${st.name}（自動）` : '最寄り駅：見つかりません');
+    if (go) this.onSubmit(s);
+  }
+  /** 生成ボタン：選んだ学校、なければ入力から 1 校に決まればその学校。決まらなければ候補を出す */
+  async resolve(): Promise<School | null> {
+    if (this.picked && this.picked.n === this.input.value) return this.picked;
+    const all = await loadSchools();
+    const hits = searchSchools(all, this.input.value);
+    const one = decideSchool(hits);
+    if (one) { await this.choose(one, false); return one; }
+    this.hits = hits;
+    this.render(this.input.value.trim() ? `「${this.input.value.trim()}」に合う東京都内の中学校が見つかりません` : '中学校名を入力してください');
+    this.input.focus();
+    return null;
+  }
+}
+const combos: SchoolCombo[] = [];
 
 async function runDemo() {
   $('#intro').hidden = true;
@@ -644,14 +731,18 @@ async function stopRecording() {
 }
 
 // ---------------- UI ----------------
-$('#search').addEventListener('submit', (e) => {
-  e.preventDefault();
-  runSchool($<HTMLInputElement>('#q').value, $<HTMLInputElement>('#q-station').value);
-});
-$('#intro-search').addEventListener('submit', (e) => {
-  e.preventDefault();
-  runSchool($<HTMLInputElement>('#intro-q').value, $<HTMLInputElement>('#intro-station').value);
-});
+const topCombo = new SchoolCombo($<HTMLInputElement>('#q'), $<HTMLUListElement>('#q-list'), (s) => runSchool(s));
+const introCombo = new SchoolCombo($<HTMLInputElement>('#intro-q'), $<HTMLUListElement>('#intro-list'), (s) => runSchool(s));
+combos.push(topCombo, introCombo);
+loadSchools().catch(() => {}); // 候補をすぐ出せるよう先に読む
+for (const [form, combo] of [['#search', topCombo], ['#intro-search', introCombo]] as const) {
+  $(form).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const s = await combo.resolve().catch(() => null);
+    if (s) runSchool(s);
+    else if (form === '#search') msg('候補の中から中学校を選んでください');
+  });
+}
 $('#intro-demo').addEventListener('click', runDemo);
 $('#btn-demo').addEventListener('click', runDemo);
 $('#btn-play').addEventListener('click', () => {
@@ -689,12 +780,12 @@ addEventListener('keydown', (e) => {
 const params = new URLSearchParams(location.search);
 const shared = placesFromParams(params);
 if (shared) {
-  $<HTMLInputElement>('#intro-q').value = $<HTMLInputElement>('#q').value = shared.school.name;
-  $<HTMLInputElement>('#intro-station').value = $<HTMLInputElement>('#q-station').value = shared.station.name.replace(/駅$/, '');
+  for (const c of combos) c.set(shared.school.name);
+  showStation(`最寄り駅：${shared.station.name}（自動）`);
   // 音声の自動再生制限があるため、ボタン押下で開始
   $('#intro-demo').textContent = `▶ ${shared.school.name} のブリーフィングを再生`;
   $('#intro-demo').replaceWith($('#intro-demo').cloneNode(true));
-  $('#intro-demo').addEventListener('click', () => runSchool('', '', shared));
+  $('#intro-demo').addEventListener('click', () => runSchool(null, shared));
 } else if (params.get('q')) {
   $<HTMLInputElement>('#intro-q').value = params.get('q')!;
 }
