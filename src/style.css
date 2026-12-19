@@ -9,7 +9,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--cyan-soft); overflow: hidden; font-family: var(--jp); }
-#stage, #stage canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#stage, #stage canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #scanlines {
   position: fixed; inset: 0; pointer-events: none; z-index: 2;
   background: repeating-linear-gradient(to bottom, rgba(0, 240, 255, 0.025) 0 1px, transparent 1px 3px),

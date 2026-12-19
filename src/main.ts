@@ -180,6 +180,7 @@ async function play(list: Shot[], key: string) {
   playlistKey = key;
   setFree(false);
   mode = 'play';
+  syncPlayButton();
   document.body.classList.add('playing');
   lastShotIdx = -1;
   lastBar = -1;
@@ -238,6 +239,7 @@ function locate(t: number) {
 
 function finish() {
   mode = 'done';
+  syncPlayButton();
   document.body.classList.remove('playing');
   audio.end();
   audio.stop();
@@ -248,7 +250,23 @@ function finish() {
 }
 
 // ---------------- 自由カメラ ----------------
+/** 再生ボタンの表示を今の状態に合わせる */
+function syncPlayButton() {
+  $('#btn-play').textContent = mode === 'play' ? '■ 停止' : '▶ 再生';
+}
+/** 再生を止めて、その場から自由カメラで見られるようにする */
+function stopPlayback() {
+  if (mode !== 'play') return;
+  if (recorder.active) stopRecording();
+  audio.stop();
+  holdSince = null;
+  holdRelease = null;
+  setFree(true);
+  log('PLAYBACK STOPPED // FREE CAMERA');
+}
+
 function setFree(on: boolean) {
+  if (on && mode === 'play') { audio.stop(); holdSince = null; holdRelease = null; }
   controls.enabled = on;
   $('#btn-free').setAttribute('aria-pressed', String(on));
   if (on) {
@@ -258,6 +276,7 @@ function setFree(on: boolean) {
     if (lastCam) controls.target.copy(lastCam.look);
     controls.update();
   }
+  syncPlayButton();
 }
 
 // ---------------- 毎フレーム ----------------
@@ -580,6 +599,7 @@ $('#intro-search').addEventListener('submit', (e) => {
 $('#intro-demo').addEventListener('click', runDemo);
 $('#btn-demo').addEventListener('click', runDemo);
 $('#btn-play').addEventListener('click', () => {
+  if (mode === 'play') return stopPlayback();
   if (!shots.length) return runDemo();
   play(shots, playlistKey);
 });
@@ -605,7 +625,8 @@ document.querySelectorAll<HTMLButtonElement>('#layers button').forEach((b) =>
 addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).tagName === 'INPUT') return;
   if (e.key === 'f') setFree(!controls.enabled);
-  if (e.key === ' ' && shots.length) { e.preventDefault(); play(shots, playlistKey); }
+  if (e.key === 'Escape') stopPlayback();
+  if (e.key === ' ' && shots.length) { e.preventDefault(); if (mode === 'play') stopPlayback(); else play(shots, playlistKey); }
 });
 
 // URL パラメータ：?lat=&lng=&name=&r= で地元エリア、?demo=1 でデモ
@@ -696,6 +717,12 @@ $<HTMLSelectElement>('#quality').addEventListener('change', (e) => {
   log(`QUALITY ${qSetting.toUpperCase()} -> ${QUALITY_LABEL[qLevel]}`);
 });
 applyQuality();
+
+// 3D 画面の上でのピンチ操作で「ページ全体」が拡大されてボタンが画面外に出ないようにする
+// （トラックパッドのピンチは ctrl+ホイールとして届く。3D の拡大縮小は自由カメラ側で受ける）
+const stage = $('#stage');
+stage.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) stage.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 
 log('SYSTEM BOOT // TOKYO SECTOR BRIEFING');
 log('DATA: PLATEAU 3D TILES + OSM OVERPASS + GSI DEM // CLIENT-SIDE FETCH');
