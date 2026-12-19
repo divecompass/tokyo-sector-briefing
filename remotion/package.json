@@ -1,0 +1,23 @@
+{
+  "name": "tokyo-briefing-remotion",
+  "private": true,
+  "type": "module",
+  "description": "TOKYO SECTOR BRIEFING を Remotion でフレーム単位に書き出すプロジェクト",
+  "scripts": {
+    "audio": "tsx scripts/audio.ts",
+    "studio": "remotion studio",
+    "render": "remotion render Briefing out/briefing.mp4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "node-web-audio-api": "2.3.0",
+    "tsx": "4.23.16",
+    "typescript": "^5.9.0"
+  }
+}

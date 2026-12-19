@@ -1,0 +1,149 @@
+// 四隅のテレメトリ HUD（DOM）と、動画書き出し用の Canvas 描画
+export interface HudState {
+  tl: string[];
+  tr: string[];
+  br: string[];
+  heading: number; // 度
+  altNorm: number; // 0..1 高度インジケーター
+  depth: number; // m（負=地下）
+  lock: { x: number; y: number; visible: boolean; label: string; sub: string } | null;
+  credits: string[];
+  layers: string[];
+}
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
+
+export class Hud {
+  private tl = $('#hud-tl');
+  private tr = $('#hud-tr');
+  private br = $('#hud-br-text');
+  private credits = $('#credits');
+  private compass = $('#compass-needle');
+  private altBar = $('#alt-fill');
+  private altLabel = $('#alt-label');
+  private lock = $('#lock');
+  private lockLabel = $('#lock-label');
+  private lockSub = $('#lock-sub');
+  private logEl = $('#log');
+  private logLines: string[] = [];
+  private creditLines: string[] = [];
+
+  constructor() {
+    // 出典クレジットは消去不可：DOM から消されたり隠されたりしたら即座に復元する
+    const guard = new MutationObserver(() => this.ensureCredits());
+    guard.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+  }
+
+  setCredits(lines: string[]) {
+    this.creditLines = lines;
+    this.renderCredits();
+  }
+  private renderCredits() {
+    const html = this.creditLines.map((l) => `<div>${esc(l)}</div>`).join('');
+    if (this.credits.innerHTML !== html) this.credits.innerHTML = html;
+  }
+  private ensureCredits() {
+    let c = document.getElementById('credits');
+    if (!c) {
+      c = document.createElement('div');
+      c.id = 'credits';
+      document.getElementById('hud-br')?.appendChild(c) ?? document.body.appendChild(c);
+      this.credits = c;
+      this.renderCredits();
+    }
+    if (c.hidden) c.hidden = false;
+    if (c.style.display === 'none' || c.style.visibility === 'hidden' || c.style.opacity === '0') c.removeAttribute('style');
+    if (!c.innerHTML.trim() && this.creditLines.length) this.renderCredits();
+  }
+
+  log(msg: string) {
+    const t = new Date();
+    const ts = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}`;
+    this.logLines.push(`[${ts}] ${msg}`);
+    if (this.logLines.length > 9) this.logLines.shift();
+    this.logEl.textContent = this.logLines.join('\n');
+  }
+  clearLog() { this.logLines = []; this.logEl.textContent = ''; }
+  get logText() { return this.logLines; }
+
+  update(s: HudState) {
+    setText(this.tl, s.tl.join('\n'));
+    setText(this.tr, s.tr.join('\n'));
+    setText(this.br, s.br.join('\n'));
+    this.compass.style.transform = `rotate(${-s.heading}deg)`;
+    this.altBar.style.height = `${Math.round(Math.min(Math.max(s.altNorm, 0), 1) * 100)}%`;
+    setText(this.altLabel, s.depth < 0 ? `DEPTH ${s.depth.toFixed(0)}m` : `ALT ${s.depth.toFixed(0)}m`);
+    if (s.lock && s.lock.visible) {
+      this.lock.style.display = 'block';
+      this.lock.style.transform = `translate(${s.lock.x}px, ${s.lock.y}px)`;
+      setText(this.lockLabel, s.lock.label);
+      setText(this.lockSub, s.lock.sub);
+    } else this.lock.style.display = 'none';
+  }
+}
+
+function setText(el: HTMLElement, t: string) { if (el.textContent !== t) el.textContent = t; }
+function esc(s: string) { return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
+
+/** 書き出し用：HUD をそのまま 2D Canvas に描く（DOM は動画に写らないため） */
+export function drawHud(g: CanvasRenderingContext2D, w: number, h: number, s: HudState, logLines: string[]) {
+  const k = h / 720;
+  const pad = 22 * k;
+  const fs = Math.round(13 * k);
+  g.save();
+  g.textBaseline = 'top';
+  g.font = `${fs}px "Share Tech Mono", "Noto Sans JP", monospace`;
+  g.shadowColor = 'rgba(0,240,255,0.6)';
+  g.shadowBlur = 6 * k;
+  const lh = fs * 1.45;
+  const cyan = '#7df9ff';
+  // 四隅のブラケット
+  g.strokeStyle = 'rgba(0,240,255,0.55)';
+  g.lineWidth = 1.5 * k;
+  const L = 28 * k, m = 12 * k;
+  for (const [x, y, sx, sy] of [[m, m, 1, 1], [w - m, m, -1, 1], [m, h - m, 1, -1], [w - m, h - m, -1, -1]] as const) {
+    g.beginPath(); g.moveTo(x, y + sy * L); g.lineTo(x, y); g.lineTo(x + sx * L, y); g.stroke();
+  }
+  g.fillStyle = cyan;
+  g.textAlign = 'left';
+  s.tl.forEach((l, i) => g.fillText(l, pad, pad + i * lh));
+  g.textAlign = 'right';
+  s.tr.forEach((l, i) => g.fillText(l, w - pad, pad + i * lh));
+  // 左下：レイヤー状態とログ
+  g.textAlign = 'left';
+  g.fillStyle = 'rgba(125,249,255,0.75)';
+  const bl = [...logLines.slice(-3), s.layers.join('  ')];
+  bl.forEach((l, i) => g.fillText(l, pad, h - pad - (bl.length - i) * lh));
+  // 右下：テキスト＋コンパス＋クレジット
+  g.textAlign = 'right';
+  g.fillStyle = cyan;
+  const cfs = Math.round(11 * k);
+  const credH = s.credits.length * cfs * 1.4;
+  s.br.forEach((l, i) => g.fillText(l, w - pad - 70 * k, h - pad - credH - 8 * k - (s.br.length - i) * lh));
+  const cx = w - pad - 28 * k, cy = h - pad - credH - 8 * k - 30 * k, r = 24 * k;
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+  g.save(); g.translate(cx, cy); g.rotate((-s.heading * Math.PI) / 180);
+  g.beginPath(); g.moveTo(0, -r + 4 * k); g.lineTo(5 * k, 0); g.lineTo(-5 * k, 0); g.closePath();
+  g.fillStyle = '#ff3b30'; g.fill(); g.restore();
+  g.font = `${cfs}px "Noto Sans JP", sans-serif`;
+  g.shadowBlur = 0;
+  g.fillStyle = 'rgba(220,240,255,0.92)';
+  s.credits.forEach((l, i) => g.fillText(l, w - pad, h - pad - (s.credits.length - i) * cfs * 1.4));
+  // ターゲットロック
+  if (s.lock && s.lock.visible) {
+    const { x, y } = s.lock;
+    const b = 34 * k, c = 12 * k;
+    g.strokeStyle = '#ff3b30';
+    g.lineWidth = 2 * k;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      g.beginPath(); g.moveTo(x + sx * b, y + sy * (b - c)); g.lineTo(x + sx * b, y + sy * b); g.lineTo(x + sx * (b - c), y + sy * b); g.stroke();
+    }
+    g.font = `${fs}px "Share Tech Mono", "Noto Sans JP", monospace`;
+    g.textAlign = 'left';
+    g.fillStyle = '#ff6b5e';
+    g.fillText(s.lock.label, x + b + 8 * k, y - b);
+    g.fillStyle = 'rgba(255,200,190,0.85)';
+    g.fillText(s.lock.sub, x + b + 8 * k, y - b + lh);
+  }
+  g.restore();
+}

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+remotion/node_modules/
+remotion/out/
+remotion/public/*.wav
+.DS_Store

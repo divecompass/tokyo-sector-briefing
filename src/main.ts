@@ -1,0 +1,728 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { createUniforms } from './shaders';
+import { loadArea, loadBaked, serializeArea, LOD2_RADIUS } from './data';
+import { packPlateau, loadPlateau, loadUnderground, type PlateauMesh } from './plateau';
+import { buildCity, type City } from './city';
+import { geocode, fmtLat, fmtLng } from './geo';
+import { PRESETS, DEMO_SHOTS, localShots, evalShot, revealAt, BAR, type AreaSpec, type Shot, type CamState } from './sequence';
+import { BriefingAudio, encodeWav } from './audio';
+import { Hud, type HudState } from './hud';
+import { Recorder } from './recorder';
+import { applyN02 } from './rail';
+import { cacheGet, cachePut } from './cache';
+import { LoadPanel } from './loading';
+import { QUALITY, QUALITY_LABEL, guessQuality, FpsWatch, loadSetting, saveSetting, type QualityLevel, type QualitySetting } from './quality';
+import { loadPopCells } from './popmesh';
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
+
+// ---------------- three.js 基盤 ----------------
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor('#030712');
+$('#stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 1, 30000);
+camera.position.set(0, 3000, 2000);
+const u = createUniforms();
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.45, 0.22);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enabled = false;
+controls.enableDamping = true;
+controls.maxDistance = 6000;
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+// ---------------- 状態 ----------------
+const hud = new Hud();
+const audio = new BriefingAudio();
+const recorder = new Recorder();
+const cities = new Map<string, City>();
+const loading = new Map<string, Promise<City>>();
+const specs = new Map<string, AreaSpec>(PRESETS.map((p) => [p.key, p]));
+
+type Mode = 'idle' | 'play' | 'free' | 'done';
+let mode: Mode = 'idle';
+let shots: Shot[] = [];
+let current: City | null = null;
+let startClock = 0; // シーケンス開始時刻（clock 基準）
+let offset = 0; // データ待ちで止めた合計時間
+let holdSince: number | null = null;
+let holdRelease: number | null = null;
+let lastShotIdx = -1;
+let lastBar = -1;
+let lastCam: CamState | null = null;
+let playlistKey = ''; // 'demo' | エリア key
+const layerOn = { buildings: true, rail: true, underground: true, pop: false, scan: true, audio: true };
+
+const clock = () => audio.now() ?? performance.now() / 1000;
+const log = (m: string) => hud.log(m);
+const msg = (m: string) => ($('#msg').textContent = m);
+
+function credits(): string[] {
+  // 実際に使っているデータソースの出典を表示（消去不可）
+  const d = current?.data;
+  const out: string[] = [];
+  const n02 = d?.railSource === 'n02';
+  if (d?.plateau) out.push(`3D都市モデル（Project PLATEAU）（国土交通省）を加工して作成${d.mall ? '（建築物・地下街）' : ''}`);
+  if (n02) out.push('出典：国土数値情報（鉄道データ）（国土交通省）を加工して作成');
+  out.push('出典：国土地理院（標高タイルを加工して作成）');
+  if (d?.osm !== false) {
+    const osm = [d?.plateau ? null : '建物', n02 ? null : '鉄道・駅', '道路', '地下通路'].filter(Boolean).join('・');
+    out.push(`© OpenStreetMap contributors（${osm}）`);
+  }
+  if (d?.pop?.length) out.push('出典：政府統計の総合窓口(e-Stat)「令和2年国勢調査」500mメッシュ（総務省統計局）を加工して作成');
+  return out;
+}
+hud.setCredits(credits());
+
+// ---------------- エリア読み込み ----------------
+function ensureCity(key: string): Promise<City> {
+  const have = cities.get(key);
+  if (have) return Promise.resolve(have);
+  const pending = loading.get(key);
+  if (pending) return pending;
+  const spec = specs.get(key)!;
+  const p = (async () => {
+    inflight++;
+    try {
+    log(`ACQUIRE SECTOR ${spec.sector} (${spec.name}) R=${spec.radius}m`);
+    const lg = (m: string) => { log(`${spec.sector}: ${m}`); if (panelKey === key) panel.onLog(m); };
+    // デモの5エリアは同梱データを優先（無ければその場で取得）
+    const preset = PRESETS.some((p) => p.key === key);
+    let data = preset ? await loadBaked(`./data/${key}.json`, lg) : null;
+    // 地元エリア：以前に読み込んだ場所ならブラウザ内の保存データを使う
+    if (!data && !preset) {
+      const hit = await cacheGet(spec.center.lat, spec.center.lng, spec.radius);
+      if (hit) { data = hit.data; lg(`CACHE HIT // SAVED ${new Date(hit.savedAt).toISOString().slice(0, 10)}`); }
+      else {
+        data = await loadArea(spec.center, spec.radius, lg);
+        // 鉄道の置き換え前の状態を保存する（serializeArea は同期的に読み終える）
+        cachePut(key, data).then(() => log(`${spec.sector}: SAVED TO BROWSER CACHE`));
+      }
+      // 道路（OSM）を省略したときは、裏で取り直して次回のために保存し直す
+      if (data.osm === false) {
+        const { plateau, mall } = data;
+        loadArea(spec.center, spec.radius, () => {}, 1, false)
+          .then((o) => cachePut(key, { ...o, plateau, mall, osm: true }))
+          .then(() => log(`${spec.sector}: OSM RETRIEVED IN BACKGROUND // CACHE UPDATED FOR NEXT TIME`))
+          .catch(() => log(`${spec.sector}: OSM BACKGROUND RETRY FAILED`));
+      }
+    }
+    if (!data) data = await loadArea(spec.center, spec.radius, lg);
+    // 鉄道は国土数値情報（N02）に置き換え、人口メッシュを重ねる（どちらも同梱の東京都分）
+    try { await applyN02(data, lg); } catch (e) { lg(`N02 SKIP: ${(e as Error).message}`); }
+    try { data.pop = await loadPopCells(data.frame, data.radius); lg(`E-STAT ${data.pop.length} MESH`); } catch (e) { lg(`E-STAT SKIP: ${(e as Error).message}`); }
+    const city = buildCity(data, u);
+    city.group.visible = false;
+    scene.add(city.group);
+    applyLayers(city);
+    cities.set(key, city);
+    log(`${spec.sector} READY // ${data.plateau ? 'PLATEAU LOD' + data.plateau.lod : 'OSM'} ${city.stats.count} STRUCTURES, MAX H ${city.stats.maxH.toFixed(0)}m`);
+    return city;
+    } finally { inflight--; }
+  })();
+  loading.set(key, p);
+  p.catch(() => loading.delete(key));
+  return p;
+}
+
+/** 順番に読み込む（Overpass の同時接続制限に配慮） */
+async function preloadSequential(keys: string[]) {
+  for (const k of keys) {
+    try { await ensureCity(k); } catch (e) { log(`ERROR ${k}: ${(e as Error).message}`); msg(`データ取得に失敗しました：${(e as Error).message}`); }
+  }
+}
+
+function showCity(c: City) {
+  if (current === c) return;
+  for (const x of cities.values()) x.group.visible = false;
+  c.group.visible = true;
+  current = c;
+  u.uRevealRadius.value = c.data.radius;
+  u.uMaxH.value = Math.max(60, c.stats.p90H * 2.5);
+  u.uFogDensity.value = 0.42 / (c.data.radius * 1.6);
+  hud.setCredits(credits());
+}
+
+function applyLayers(c: City) {
+  c.layers.buildings.forEach((o) => (o.visible = layerOn.buildings));
+  c.layers.rail.forEach((o) => (o.visible = layerOn.rail));
+  c.layers.underground.forEach((o) => (o.visible = layerOn.underground));
+  c.layers.pop.forEach((o) => (o.visible = layerOn.pop));
+  qualityCity(c);
+  u.uLayerScan.value = layerOn.scan ? 1 : 0;
+}
+
+// ---------------- 再生制御 ----------------
+async function play(list: Shot[], key: string) {
+  $('#intro').hidden = true;
+  $('#endcard').hidden = true;
+  shots = list;
+  playlistKey = key;
+  setFree(false);
+  mode = 'play';
+  document.body.classList.add('playing');
+  lastShotIdx = -1;
+  lastBar = -1;
+  offset = 0;
+  holdSince = null;
+  holdRelease = null;
+  msg('');
+  if (layerOn.audio) await audio.start().catch(() => {});
+  startClock = clock();
+  updateShareUrl();
+}
+
+// 書き出し（Remotion）用：時刻を外から指定してフレームを決定的に描く
+let fixedTime: number | null = null;
+const captureMode = new URLSearchParams(location.search).has('capture');
+
+// ---------------- 画質（軽量化）----------------
+let qSetting: QualitySetting = captureMode ? 'high' : loadSetting();
+let qLevel: QualityLevel = qSetting === 'auto' ? guessQuality() : qSetting;
+let inflight = 0; // 読み込み中のエリア数（読み込み中の重さで画質を下げないため）
+const fpsWatch = new FpsWatch();
+function qualityCity(c: City) {
+  const q = QUALITY[qLevel];
+  c.setEdgeFraction(q.edges);
+  c.points.visible = layerOn.buildings && q.points;
+}
+function applyQuality() {
+  const q = QUALITY[qLevel];
+  const pr = Math.min(devicePixelRatio, q.pixelRatio);
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  bloom.enabled = q.bloom;
+  for (const c of cities.values()) qualityCity(c);
+  const sel = document.querySelector<HTMLSelectElement>('#quality');
+  if (sel) {
+    sel.value = qSetting;
+    const ja = { high: '高', medium: '中', low: '低' } as const;
+    sel.options[0].textContent = `画質：自動（${ja[qLevel]}）`;
+  }
+}
+function sequenceTime() {
+  if (fixedTime != null) return fixedTime;
+  return clock() - startClock - offset;
+}
+
+function totalDuration() { return shots.reduce((a, s) => a + s.duration, 0); }
+
+function locate(t: number) {
+  let acc = 0;
+  for (let i = 0; i < shots.length; i++) {
+    if (t < acc + shots[i].duration) return { i, local: t - acc, start: acc };
+    acc += shots[i].duration;
+  }
+  return null;
+}
+
+function finish() {
+  mode = 'done';
+  document.body.classList.remove('playing');
+  audio.end();
+  audio.stop();
+  const name = playlistKey === 'demo' ? 'TOKYO 5 SECTORS' : specs.get(playlistKey)?.name ?? '';
+  $('#end-title').textContent = name;
+  $('#endcard').hidden = false;
+  if (recorder.active) stopRecording();
+}
+
+// ---------------- 自由カメラ ----------------
+function setFree(on: boolean) {
+  controls.enabled = on;
+  $('#btn-free').setAttribute('aria-pressed', String(on));
+  if (on) {
+    mode = 'free';
+    document.body.classList.remove('playing');
+    $('#endcard').hidden = true;
+    if (lastCam) controls.target.copy(lastCam.look);
+    controls.update();
+  }
+}
+
+// ---------------- 毎フレーム ----------------
+const tmpV = new THREE.Vector3();
+let prevFrame = performance.now();
+let hudAccum = 0;
+let hudState: HudState | null = null;
+
+/** 断面図：clipZ より手前を切り取り、切断位置に縦グリッドの面を置く */
+function applyClip(c: City, clipZ: number | undefined) {
+  const sp = c.sectionPlane;
+  if (clipZ == null) {
+    u.uClipOn.value = 0;
+    if (sp) sp.visible = false;
+    return;
+  }
+  u.uClipOn.value = 1;
+  u.uClip.value.set(0, 0, 1, -clipZ);
+  if (sp) {
+    const st = c.stats;
+    const cx = st.walkPath ? st.walkPath.getPointAt(0.5).x : st.mallCenter?.x ?? 0;
+    const w = 300;
+    const g = c.groundAt(cx, clipZ);
+    const deep = st.mallLevels.length ? Math.min(...st.mallLevels) - 15 : g - 40;
+    const top = g + Math.max(60, st.p90H * 1.5);
+    sp.position.set(cx, (top + deep) / 2, clipZ - 0.05);
+    sp.scale.set(w, top - deep, 1);
+    sp.visible = true;
+    ((sp.material as THREE.ShaderMaterial).uniforms.uGround.value = g);
+  }
+}
+
+function frame() {
+  if (fixedTime != null) return; // 書き出し中は seek() でだけ描く
+  requestAnimationFrame(frame);
+  step();
+}
+function step() {
+  const nowMs = performance.now();
+  const dt = fixedTime != null ? 0 : Math.min(0.1, (nowMs - prevFrame) / 1000);
+  prevFrame = nowMs;
+  if (fixedTime != null) u.uTime.value = fixedTime; else u.uTime.value += dt;
+  // 画質「自動」：再生中に重ければ一段ずつ下げる
+  const watching = qSetting === 'auto' && qLevel !== 'low' && fixedTime == null && !recorder.active && inflight === 0
+    && !document.hidden && ((mode === 'play' && holdSince == null) || mode === 'free');
+  if (fpsWatch.push(dt, watching)) {
+    qLevel = qLevel === 'high' ? 'medium' : 'low';
+    applyQuality();
+    log(`QUALITY AUTO -> ${QUALITY_LABEL[qLevel]} (LOW FPS)`);
+  }
+
+  let shot: Shot | null = null;
+  let local = 0;
+  if (mode === 'play') {
+    const t = sequenceTime();
+    const loc = locate(t);
+    if (!loc) { finish(); }
+    else {
+      shot = shots[loc.i];
+      local = loc.local;
+      const city = cities.get(shot.area);
+      if (!city) {
+        // データ待ち：時間を止めて小節頭で再開
+        if (holdSince == null) { holdSince = clock(); log(`HOLD // AWAITING ${specs.get(shot.area)?.sector}`); ensureCity(shot.area).catch(() => {}); }
+        offset = clock() - startClock - loc.start;
+        local = 0;
+      } else {
+        if (holdSince != null) {
+          // 小節の頭まで待ってから再開し、カットとビートを揃え直す
+          if (holdRelease == null) holdRelease = startClock + Math.ceil((clock() - startClock) / BAR) * BAR;
+          if (clock() < holdRelease) { offset = clock() - startClock - loc.start; local = 0; }
+          else { offset = holdRelease - startClock - loc.start; holdSince = null; holdRelease = null; local = sequenceTime() - loc.start; }
+        }
+        showCity(city);
+        if (loc.i !== lastShotIdx) {
+          lastShotIdx = loc.i;
+          if (fixedTime == null) cut();
+          log(`CUT ${loc.i + 1}/${shots.length} // ${specs.get(shot.area)?.sector} // ${shot.label}`);
+        }
+        const cam = evalShot(shot.kind, Math.max(0, local) / shot.duration, city);
+        lastCam = cam;
+        camera.position.copy(cam.pos);
+        camera.lookAt(cam.look);
+        if (Math.abs(camera.fov - cam.fov) > 0.01) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
+        revealAt(shot.reveal, local, u.uReveal.value);
+        u.uUnder.value = cam.under;
+        audio.setUnder(cam.under);
+        applyClip(city, cam.clipZ);
+        u.uWalk.value = shot.kind === 'walk' && city.stats.walkPath ? 1 : 0;
+        u.uWalkY.value = city.stats.walkLevel;
+        // スキャン波：小節ごとに発生（ビート同期）
+        const tt = loc.start + local;
+        const bar = Math.floor(tt / BAR);
+        const phase = (tt % BAR) / BAR;
+        u.uScanOrigin.value.copy(cam.focus);
+        u.uScanRadius.value = (1 - (1 - phase) ** 2) * city.data.radius * 1.45;
+        if (bar !== lastBar) { lastBar = bar; if (fixedTime == null && layerOn.scan && u.uReveal.value.w > 0.3) audio.scan(); }
+      }
+    }
+  } else if (mode === 'free' || mode === 'done') {
+    controls.update();
+    // 自由カメラ中もスキャン波は回し続ける
+    const phase = (u.uTime.value % BAR) / BAR;
+    if (current) u.uScanRadius.value = (1 - (1 - phase) ** 2) * current.data.radius * 1.45;
+    u.uReveal.value.set(1, 1, 1, 1);
+    if (current) applyClip(current, undefined);
+    u.uWalk.value = 0;
+    if (mode === 'free') { u.uUnder.value = Math.max(0, Math.min(1, -camera.position.y / 30 + 0.2)); audio.setUnder(u.uUnder.value); }
+  }
+
+  // 地下では加算面が重なるので光のにじみを弱める
+  bloom.strength = (0.6 - 0.3 * u.uUnder.value) * (1 - 0.5 * u.uWalk.value);
+  composer.render();
+
+  hudAccum += dt;
+  if (hudAccum > 1 / 20 || !hudState || fixedTime != null) {
+    hudAccum = 0;
+    hudState = buildHud(shot, local);
+    hud.update(hudState);
+  }
+  if (recorder.active && hudState) recorder.frame(renderer.domElement, hudState, hud.logText);
+}
+
+function cut() {
+  const f = $('#flash');
+  f.classList.remove('cut');
+  void f.offsetWidth;
+  f.classList.add('cut');
+  audio.cut();
+}
+
+function timecode(t: number) {
+  const fps = 30;
+  const f = Math.floor(t * fps);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(Math.floor(f / (fps * 3600)))}:${p(Math.floor(f / (fps * 60)) % 60)}:${p(Math.floor(f / fps) % 60)}:${p(f % fps)}`;
+}
+
+function buildHud(shot: Shot | null, local: number): HudState {
+  const c = current;
+  const spec = c ? [...specs.values()].find((s) => cities.get(s.key) === c) : null;
+  const ll = c ? c.data.frame.unproject(camera.position.x, camera.position.z) : null;
+  const baseElev = c ? c.data.dem.min : 0;
+  const altAbs = camera.position.y + baseElev;
+  const dir = camera.getWorldDirection(tmpV);
+  const heading = ((Math.atan2(dir.x, -dir.z) * 180) / Math.PI + 360) % 360;
+  const t = mode === 'play' ? Math.max(0, sequenceTime()) : 0;
+  const st = c?.stats;
+  const status = mode === 'play' ? (holdSince != null ? 'ACQUIRING' : 'ONLINE') : mode === 'free' ? 'MANUAL' : mode === 'done' ? 'COMPLETE' : 'STANDBY';
+
+  const tl = [
+    `SYS.STATUS: ${status}`,
+    `TARGET: ${spec ? `${spec.sector}${spec.sector !== spec.name ? ` / ${spec.name}` : ''}` : '---'}`,
+    `MODE: ${playlistKey === 'demo' ? 'DEMO // TOKYO 5 SECTORS' : playlistKey ? 'LOCAL SECTOR' : '---'}`,
+    `SHOT: ${shot ? `${shots.indexOf(shot) + 1}/${shots.length} ${shot.label}` : mode === 'free' ? 'FREE CAMERA' : '---'}`,
+  ];
+  if (st) tl.push(`STRUCT: ${st.count}  MAX.H: ${st.maxH.toFixed(0)}m  DENS: ${st.density.toFixed(0)}/km²`);
+
+  const tr = [
+    `LAT ${ll ? fmtLat(ll.lat) : '---'}`,
+    `LNG ${ll ? fmtLng(ll.lng) : '---'}`,
+    `ALT ${altAbs.toFixed(1).padStart(7, ' ')}m`,
+    `TC  ${timecode(t)}`,
+    `BPM 120  BAR ${String(Math.floor(t / BAR) + 1).padStart(3, '0')}`,
+  ];
+
+  const depth = u.uUnder.value > 0.05 && c ? -Math.round(15 * u.uUnder.value + Math.max(0, -camera.position.y)) : camera.position.y;
+  if (st && u.uUnder.value > 0.05) {
+    const tierText = st.tier === 1 ? 'TIER 1 // PLATEAU 地下街 LOD4（実測・実線）' : st.tier === 2 ? 'TIER 2 // OSM 地下通路・地下鉄（深さ推定・破線）' : 'TIER 3 // 地下データなし';
+    tl.push(tierText);
+    if (st.tier === 1 && st.mallLevels.length) {
+      const g = c!.groundAt(st.mallCenter!.x, st.mallCenter!.z);
+      tl.push('LEVELS ' + st.mallLevels.map((y, i) => `${y < g - 1 ? 'B' + (i + 1 - st.mallLevels.filter((v) => v >= g - 1).length) : 'GL'} ${(y - g).toFixed(1)}m`).join('  '));
+    }
+  }
+  const br = [
+    `HDG ${heading.toFixed(0).padStart(3, '0')}°`,
+    `FOV ${camera.fov.toFixed(0)}°`,
+    u.uUnder.value > 0.05 ? `DEPTH: ${depth}m` : `SCAN R ${Math.max(0, u.uScanRadius.value).toFixed(0)}m`,
+  ];
+
+  let lock: HudState['lock'] = null;
+  if (c && lastCam && mode === 'play') {
+    const p = lastCam.focus.clone().project(camera);
+    const visible = p.z < 1 && Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.85 && local > 0.6;
+    const dist = camera.position.distanceTo(lastCam.focus);
+    lock = {
+      x: ((p.x + 1) / 2) * innerWidth,
+      y: ((1 - p.y) / 2) * innerHeight,
+      visible,
+      label: `TARGET LOCK // ${lastCam.focusLabel}`,
+      sub: `DIST ${dist.toFixed(0)}m${u.uUnder.value > 0.5 ? '  ANALYSIS COMPLETE' : ''}`,
+    };
+  }
+  const layers = Object.entries(layerOn).map(([k, v]) => `${v ? '■' : '□'}${k.toUpperCase()}`);
+  layers.push(`Q:${QUALITY_LABEL[qLevel]}`);
+  return {
+    tl, tr, br, heading,
+    altNorm: Math.max(0, camera.position.y) / 2500,
+    depth: u.uUnder.value > 0.05 ? depth : camera.position.y,
+    lock, credits: credits(), layers,
+  };
+}
+
+// ---------------- 地元エリア ----------------
+const panel = new LoadPanel($('#loadpanel'));
+let panelKey = '';
+async function runLocal(query: string, radius: number, preset?: { lat: number; lng: number; name: string }) {
+  msg('');
+  document.body.classList.remove('playing');
+  panel.start(preset?.name ?? query);
+  $('#intro').hidden = true;
+  try {
+    const g = preset ? { ...preset, source: 'url' } : await geocode(query);
+    const key = `local:${g.lat.toFixed(5)},${g.lng.toFixed(5)},${radius}`;
+    const ascii = /^[\x20-\x7e]+$/.test(g.name);
+    specs.set(key, { key, name: g.name, sector: ascii ? g.name.toUpperCase() : g.name, center: { lat: g.lat, lng: g.lng }, radius });
+    panel.setName(`${g.name}（${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}）半径${radius}m`);
+    panelKey = key;
+    $('#intro').hidden = true;
+    const c = cities.get(key) ?? (await ensureCity(key));
+    panel.done();
+    await play(localShots(key, c.stats.tier), key);
+  } catch (e) {
+    const m = (e as Error).message || String(e);
+    panel.fail(m);
+    log(`ERROR ${m}`);
+  }
+}
+
+async function runDemo() {
+  $('#intro').hidden = true;
+  panel.done();
+  msg('東京5エリアのデータを読み込んでいます…（最初の再生まで少しお待ちください）');
+  const keys = PRESETS.map((p) => p.key);
+  const first = ensureCity(keys[0]);
+  preloadSequential(keys).catch(() => {});
+  try {
+    await first;
+  } catch (e) {
+    msg(`データ取得に失敗しました：${(e as Error).message}`);
+    return;
+  }
+  msg('');
+  await play(DEMO_SHOTS, 'demo');
+}
+
+// ---------------- 共有 URL ----------------
+function shareUrl() {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  if (playlistKey && playlistKey !== 'demo') {
+    const s = specs.get(playlistKey)!;
+    url.searchParams.set('name', s.name);
+    url.searchParams.set('lat', s.center.lat.toFixed(5));
+    url.searchParams.set('lng', s.center.lng.toFixed(5));
+    url.searchParams.set('r', String(s.radius));
+  } else url.searchParams.set('demo', '1');
+  return url.toString();
+}
+function updateShareUrl() {
+  try { history.replaceState(null, '', shareUrl()); } catch { /* sandbox 等 */ }
+}
+async function copyShare() {
+  const url = shareUrl();
+  try {
+    await navigator.clipboard.writeText(url);
+    msg('共有リンクをコピーしました');
+  } catch {
+    msg(url);
+  }
+}
+
+// ---------------- 動画書き出し ----------------
+async function startRecording() {
+  if (!Recorder.supported()) { msg('このブラウザは動画書き出しに対応していません'); return; }
+  if (!shots.length) { msg('先にデモか地元エリアを再生してください'); return; }
+  // 書き出しは頭から。データを全部読み込んでから開始してカクつきを防ぐ
+  const keys = [...new Set(shots.map((s) => s.area))];
+  msg('書き出し準備中（データ読み込み）…');
+  await preloadSequential(keys);
+  if (!keys.every((k) => cities.has(k))) { msg('データが揃わないため書き出せませんでした'); return; }
+  await audio.init();
+  document.body.classList.add('clean');
+  $('#btn-rec').classList.add('rec');
+  $('#btn-rec').textContent = '■ 書き出し停止';
+  $('#download').hidden = true;
+  await play(shots, playlistKey);
+  recorder.start(renderer.domElement.width, renderer.domElement.height, layerOn.audio ? audio.streamDest?.stream ?? null : null);
+  msg('');
+}
+async function stopRecording() {
+  const { blob, ext } = await recorder.stop();
+  document.body.classList.remove('clean');
+  $('#btn-rec').classList.remove('rec');
+  $('#btn-rec').textContent = '● 動画書き出し';
+  if (!blob.size) return;
+  const a = $<HTMLAnchorElement>('#download');
+  const name = playlistKey === 'demo' ? 'tokyo-5-sectors' : (specs.get(playlistKey)?.name ?? 'sector');
+  a.href = URL.createObjectURL(blob);
+  a.download = `briefing-${name}.${ext}`;
+  a.textContent = `動画をダウンロード（${ext.toUpperCase()}・${(blob.size / 1e6).toFixed(1)}MB）`;
+  a.hidden = false;
+  $('#endcard').hidden = false;
+}
+
+// ---------------- UI ----------------
+$('#search').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = $<HTMLInputElement>('#q').value;
+  runLocal(q, +$<HTMLSelectElement>('#radius').value);
+});
+$('#intro-search').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = $<HTMLInputElement>('#intro-q').value;
+  $<HTMLInputElement>('#q').value = q;
+  runLocal(q, +$<HTMLSelectElement>('#radius').value);
+});
+$('#intro-demo').addEventListener('click', runDemo);
+$('#btn-demo').addEventListener('click', runDemo);
+$('#btn-play').addEventListener('click', () => {
+  if (!shots.length) return runDemo();
+  play(shots, playlistKey);
+});
+$('#end-replay').addEventListener('click', () => play(shots, playlistKey));
+$('#btn-free').addEventListener('click', () => setFree(!controls.enabled));
+$('#end-free').addEventListener('click', () => setFree(true));
+$('#btn-share').addEventListener('click', copyShare);
+$('#end-share').addEventListener('click', copyShare);
+$('#btn-rec').addEventListener('click', () => (recorder.active ? stopRecording() : startRecording()));
+document.querySelectorAll<HTMLButtonElement>('#layers button').forEach((b) =>
+  b.addEventListener('click', () => {
+    const k = b.dataset.layer as keyof typeof layerOn;
+    layerOn[k] = !layerOn[k];
+    b.classList.toggle('on', layerOn[k]);
+    b.setAttribute('aria-pressed', String(layerOn[k]));
+    if (k === 'audio') {
+      audio.setEnabled(layerOn.audio);
+      if (layerOn.audio && mode === 'play' && !audio.playing) audio.start().catch(() => {});
+    }
+    for (const c of cities.values()) applyLayers(c);
+  }),
+);
+addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement).tagName === 'INPUT') return;
+  if (e.key === 'f') setFree(!controls.enabled);
+  if (e.key === ' ' && shots.length) { e.preventDefault(); play(shots, playlistKey); }
+});
+
+// URL パラメータ：?lat=&lng=&name=&r= で地元エリア、?demo=1 でデモ
+const params = new URLSearchParams(location.search);
+if (params.has('lat') && params.has('lng')) {
+  const lat = +params.get('lat')!, lng = +params.get('lng')!;
+  const name = params.get('name') || `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const r = Math.min(1500, Math.max(300, +(params.get('r') || 800)));
+  $<HTMLInputElement>('#intro-q').value = name;
+  $<HTMLInputElement>('#q').value = name;
+  // 音声の自動再生制限があるため、ボタン押下で開始
+  $('#intro-demo').textContent = `▶ ${name} のブリーフィングを再生`;
+  $('#intro-demo').replaceWith($('#intro-demo').cloneNode(true));
+  $('#intro-demo').addEventListener('click', () => runLocal(name, r, { lat, lng, name }));
+} else if (params.get('q')) {
+  $<HTMLInputElement>('#intro-q').value = params.get('q')!;
+}
+
+// ---------------- 書き出しモード（Remotion 用）----------------
+// ?capture=1 で開くと UI を隠し、親ウィンドウからの seek 要求に合わせて 1 フレームずつ描く。
+// 例：?capture=1&demo=1 / ?capture=1&lat=..&lng=..&r=..&name=..
+async function prepareCapture(p: URLSearchParams): Promise<number> {
+  let list: Shot[];
+  let key = 'demo';
+  if (p.has('lat') && p.has('lng')) {
+    const lat = +p.get('lat')!, lng = +p.get('lng')!;
+    const name = p.get('name') || `${lat.toFixed(4)},${lng.toFixed(4)}`;
+    const r = Math.min(1500, Math.max(300, +(p.get('r') || 800)));
+    key = `local:${lat.toFixed(5)},${lng.toFixed(5)},${r}`;
+    specs.set(key, { key, name, sector: /^[\x20-\x7e]+$/.test(name) ? name.toUpperCase() : name, center: { lat, lng }, radius: r });
+    const c = await ensureCity(key);
+    list = localShots(key, c.stats.tier);
+  } else list = DEMO_SHOTS;
+  for (const k of new Set(list.map((s) => s.area))) await ensureCity(k);
+  shots = list;
+  playlistKey = key;
+  setFree(false);
+  mode = 'play';
+  lastShotIdx = -1;
+  offset = 0;
+  fixedTime = 0;
+  $('#intro').hidden = true;
+  $('#endcard').hidden = true;
+  document.body.classList.add('playing', 'clean', 'capture');
+  return totalDuration();
+}
+async function seek(t: number) {
+  fixedTime = Math.max(0, Math.min(t, totalDuration() - 1e-3));
+  step();
+  await new Promise((r) => requestAnimationFrame(() => r(null)));
+}
+async function renderAudioWav(): Promise<Blob> {
+  return encodeWav(await BriefingAudio.renderOffline(shots, { scan: layerOn.scan }));
+}
+if (captureMode) {
+  $('#intro').hidden = true;
+  document.body.classList.add('capture', 'clean');
+  const zoom = () => document.body.style.setProperty('--hud-zoom', String(Math.max(1, innerWidth / 1280)));
+  zoom();
+  addEventListener('resize', zoom);
+  let ready: Promise<number> | null = null;
+  const start = () => (ready ??= prepareCapture(params));
+  window.addEventListener('message', async (e) => {
+    const m = e.data as { type?: string; t?: number; id?: number };
+    const reply = (x: object) => (e.source as Window | null)?.postMessage(x, '*');
+    if (m?.type === 'briefing:hello') {
+      try { reply({ type: 'briefing:ready', duration: await start() }); }
+      catch (err) { reply({ type: 'briefing:error', message: (err as Error).message }); }
+    } else if (m?.type === 'briefing:seek') {
+      await start();
+      await seek(m.t ?? 0);
+      reply({ type: 'briefing:seeked', id: m.id });
+    } else if (m?.type === 'briefing:audio') {
+      await start();
+      const wav = await renderAudioWav();
+      reply({ type: 'briefing:audio', id: m.id, wav });
+    }
+  });
+  start().then((d) => window.parent !== window && window.parent.postMessage({ type: 'briefing:ready', duration: d }, '*'))
+    .catch((err) => log(`CAPTURE ERROR ${(err as Error).message}`));
+}
+
+$<HTMLSelectElement>('#quality').addEventListener('change', (e) => {
+  qSetting = (e.target as HTMLSelectElement).value as QualitySetting;
+  saveSetting(qSetting);
+  qLevel = qSetting === 'auto' ? guessQuality() : qSetting;
+  applyQuality();
+  log(`QUALITY ${qSetting.toUpperCase()} -> ${QUALITY_LABEL[qLevel]}`);
+});
+applyQuality();
+
+log('SYSTEM BOOT // TOKYO SECTOR BRIEFING');
+log('DATA: PLATEAU 3D TILES + OSM OVERPASS + GSI DEM // CLIENT-SIDE FETCH');
+if (!captureMode) frame();
+
+// デバッグ・自動テスト用フック
+(window as unknown as Record<string, unknown>).__briefing = {
+  bake: async (key: string, split = 3, reuseOsm = false) => {
+    const s = specs.get(key)!;
+    // reuseOsm: 同梱済みの OSM・標高データはそのままに、PLATEAU だけ取り直す
+    const cached = reuseOsm ? await loadBaked(`./data/${key}.json`, log) : null;
+    let a = cached ?? (await loadArea(s.center, s.radius, log, split));
+    if (cached) {
+      const plateau = await loadPlateau(cached.frame, cached.radius, cached.dem, log, LOD2_RADIUS);
+      const mall = await loadUnderground(cached.frame, cached.radius, plateau?.shift ?? 36.5 + cached.dem.min, log);
+      a = { ...cached, plateau, mall };
+    }
+    const b64 = async (m: PlateauMesh | null | undefined) => {
+      if (!m) return '';
+      const bytes = new Uint8Array(await packPlateau(m).arrayBuffer());
+      let str = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) str += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(str);
+    };
+    return { json: serializeArea(a), bin: await b64(a.plateau), mall: await b64(a.mall) };
+  },
+  playArea: async (key: string) => { const c = await ensureCity(key); await play(localShots(key, c.stats.tier), key); },
+  startRecording, stopRecording, recorder, prepareCapture, seek, renderAudioWav,
+  setLayer: (k: keyof typeof layerOn, on: boolean) => { layerOn[k] = on; for (const c of cities.values()) applyLayers(c); },
+  scene, camera, cities, u, ensureCity, specs, runDemo, runLocal, setFree };

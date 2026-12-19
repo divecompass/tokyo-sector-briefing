@@ -1,0 +1,833 @@
+[
+{
+"code": "13101",
+"city": "千代田区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/3f/e07412-5455-40c0-9f64-2ac43086a209/13101_chiyoda-ku_pref_2025_citygml_1_op_bldg_3dtiles_13101_chiyoda-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/72/e900e5-938c-4376-a9de-a124b270880c/13101_chiyoda-ku_pref_2025_citygml_1_op_bldg_3dtiles_13101_chiyoda-ku_lod2_no_texture/tileset.json",
+"region": [
+139.73017,
+35.66901,
+139.78277,
+35.70518
+],
+"ubld": "https://assets.cms.plateau.reearth.io/assets/a6/9bd820-9d7c-4d7e-ba79-369f9b245d09/13101_chiyoda-ku_pref_2025_citygml_1_op_ubld_3dtiles_lod4/tileset.json",
+"ubldRegion": [
+139.76766,
+35.67848,
+139.77164,
+35.68275
+]
+},
+{
+"code": "13102",
+"city": "中央区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/cf/ccca91-acfc-4e01-b114-a56f63c2cd6b/13102_chuo-ku_pref_2025_citygml_1_op_bldg_3dtiles_13102_chuo-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/92/43303e-6eb5-44ad-b65f-e21e63bdf98a/13102_chuo-ku_pref_2025_citygml_1_op_bldg_3dtiles_13102_chuo-ku_lod2_no_texture/tileset.json",
+"region": [
+139.75884,
+35.64627,
+139.79198,
+35.69644
+],
+"ubld": "https://assets.cms.plateau.reearth.io/assets/4b/59935f-b488-4701-891d-adee4492ab2f/13102_chuo-ku_pref_2025_citygml_1_op_ubld_3dtiles_lod4/tileset.json",
+"ubldRegion": [
+139.76766,
+35.67848,
+139.77164,
+35.68275
+]
+},
+{
+"code": "13103",
+"city": "港区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/71/15d8f0-c4e1-4866-8df4-e66cac71c248/13103_minato-ku_pref_2025_citygml_1_op_bldg_3dtiles_13103_minato-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/c7/1aabcb-eb54-4cfe-9b75-3a6458c9d29e/13103_minato-ku_pref_2025_citygml_1_op_bldg_3dtiles_13103_minato-ku_lod2_no_texture/tileset.json",
+"region": [
+139.70885,
+35.61883,
+139.78244,
+35.68248
+]
+},
+{
+"code": "13104",
+"city": "新宿区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/73/013ea2-9947-4aee-9a16-d324594b5d3b/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/60/2ddca9-285f-422c-b8e6-70661dfc6d49/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2_no_texture/tileset.json",
+"region": [
+139.67329,
+35.67353,
+139.74444,
+35.72973
+],
+"ubld": "https://assets.cms.plateau.reearth.io/assets/7d/d6f2c5-80ca-4c58-ac34-a67de3786d04/13104_shinjuku-ku_pref_2025_citygml_1_op_ubld_3dtiles_lod4/tileset.json",
+"ubldRegion": [
+139.69803,
+35.6907,
+139.70362,
+35.69501
+]
+},
+{
+"code": "13105",
+"city": "文京区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/2a/2e5263-b983-44aa-838d-ad12a80e438a/13105_bunkyo-ku_pref_2025_citygml_1_op_bldg_3dtiles_13105_bunkyo-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/ed/58552b-52fc-484b-99c0-b1313e2d717d/13105_bunkyo-ku_pref_2025_citygml_1_op_bldg_3dtiles_13105_bunkyo-ku_lod2_no_texture/tileset.json",
+"region": [
+139.7173,
+35.69957,
+139.77244,
+35.73588
+]
+},
+{
+"code": "13106",
+"city": "台東区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/98/c5ff8d-d6b4-40fb-8ef9-fcca1407f9c0/13106_taito-ku_city_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/89/471b74-c5ca-4673-afaa-c194d18b5c8c/13106_taito-ku_city_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.76241,
+35.69525,
+139.80881,
+35.73159
+],
+"ubld": "https://assets.cms.plateau.reearth.io/assets/8d/91afeb-528e-46d5-8796-d0dcb9d850d0/13106_taito-ku_city_2025_citygml_1_op_ubld_3dtiles_lod4/tileset.json",
+"ubldRegion": [
+139.77248,
+35.70726,
+139.79811,
+35.71243
+]
+},
+{
+"code": "13107",
+"city": "墨田区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/23/84525d-1d36-42f8-8e5d-39a0af203f51/13107_sumida-ku_pref_2025_citygml_1_op_bldg_3dtiles_13107_sumida-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/8a/cb11d1-af42-4a84-a63c-6c6461896e2b/13107_sumida-ku_pref_2025_citygml_1_op_bldg_3dtiles_13107_sumida-ku_lod2_no_texture/tileset.json",
+"region": [
+139.78972,
+35.68677,
+139.83961,
+35.74244
+]
+},
+{
+"code": "13108",
+"city": "江東区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/4d/ba6c87-3dd2-496e-8091-a1aa32bb83cc/13108_koto-ku_pref_2025_citygml_1_op_bldg_3dtiles_13108_koto-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/69/e06917-ca70-4b93-810b-765fb29ce233/13108_koto-ku_pref_2025_citygml_1_op_bldg_3dtiles_13108_koto-ku_lod2_no_texture/tileset.json",
+"region": [
+139.77017,
+35.5787,
+139.84927,
+35.70757
+]
+},
+{
+"code": "13109",
+"city": "品川区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/27/58e4c5-4b15-4b44-a819-a97fe8842c2d/13109_shinagawa-ku_pref_2025_citygml_1_op_bldg_3dtiles_13109_shinagawa-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/be/403449-37a8-4dbb-a756-c3d4e6639f5d/13109_shinagawa-ku_pref_2025_citygml_1_op_bldg_3dtiles_13109_shinagawa-ku_lod2_no_texture/tileset.json",
+"region": [
+139.69524,
+35.58507,
+139.77355,
+35.64155
+]
+},
+{
+"code": "13110",
+"city": "目黒区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/59/ce8691-c4dc-4c91-bd9f-633b26e2f09c/13110_meguro-ku_pref_2025_citygml_1_op_bldg_3dtiles_13110_meguro-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/84/6f6772-5536-45b6-a7bd-fae36735a79a/13110_meguro-ku_pref_2025_citygml_1_op_bldg_3dtiles_13110_meguro-ku_lod2_no_texture/tileset.json",
+"region": [
+139.66168,
+35.60063,
+139.71772,
+35.66406
+]
+},
+{
+"code": "13111",
+"city": "大田区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/d6/7a1d59-04c2-462f-8bc4-0aacdb0a3cab/13111_ota-ku_pref_2025_citygml_1_op_bldg_3dtiles_13111_ota-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/1b/e7ae85-9dbb-4b17-af10-86da7641d370/13111_ota-ku_pref_2025_citygml_1_op_bldg_3dtiles_13111_ota-ku_lod2_no_texture/tileset.json",
+"region": [
+139.65288,
+35.52342,
+139.82542,
+35.6131
+]
+},
+{
+"code": "13112",
+"city": "世田谷区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/36/586abf-16c7-4a6e-a802-5a85fdc34554/13112_setagaya-ku_pref_2025_citygml_1_op_bldg_3dtiles_13112_setagaya-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/1a/57c9bb-cbed-47c0-be15-bbe662eabce4/13112_setagaya-ku_pref_2025_citygml_1_op_bldg_3dtiles_13112_setagaya-ku_lod2_no_texture/tileset.json",
+"region": [
+139.58252,
+35.59188,
+139.68649,
+35.68284
+]
+},
+{
+"code": "13113",
+"city": "渋谷区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/cf/26763c-faae-41b3-b110-2a4dd602f250/13113_shibuya-ku_pref_2025_citygml_1_op_bldg_3dtiles_13113_shibuya-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/4c/92c509-8082-47cb-9c0c-cab712d49dbd/13113_shibuya-ku_pref_2025_citygml_1_op_bldg_3dtiles_13113_shibuya-ku_lod2_no_texture/tileset.json",
+"region": [
+139.6614,
+35.64125,
+139.72377,
+35.69211
+],
+"ubld": "https://assets.cms.plateau.reearth.io/assets/ea/284655-a1e2-46c1-bdb5-ee4a66af67a3/13113_shibuya-ku_pref_2025_citygml_1_op_ubld_3dtiles_lod4/tileset.json",
+"ubldRegion": [
+139.69851,
+35.65835,
+139.70305,
+35.66133
+]
+},
+{
+"code": "13114",
+"city": "中野区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/00/0bafbd-0652-4f11-ab1f-ca88d81a98a7/13114_nakano-ku_pref_2025_citygml_1_op_bldg_3dtiles_13114_nakano-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/b7/d791c7-3f75-4050-b8bd-73bdc13b7b06/13114_nakano-ku_pref_2025_citygml_1_op_bldg_3dtiles_13114_nakano-ku_lod2_no_texture/tileset.json",
+"region": [
+139.62428,
+35.67661,
+139.69411,
+35.73552
+]
+},
+{
+"code": "13115",
+"city": "杉並区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/fe/edc7a4-9189-4579-ad90-3648f112f275/13115_suginami-ku_city_2025_citygml_1_op_bldg_3dtiles_13115_suginami-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/e2/1fef96-52b5-4de3-9431-51e020f5c02c/13115_suginami-ku_city_2025_citygml_1_op_bldg_3dtiles_13115_suginami-ku_lod2_no_texture/tileset.json",
+"region": [
+139.58516,
+35.66592,
+139.66753,
+35.73045
+]
+},
+{
+"code": "13116",
+"city": "豊島区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/0a/f58fff-4c1a-429e-a626-efb32d7423ed/13116_toshima-ku_pref_2025_citygml_1_op_bldg_3dtiles_13116_toshima-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/00/c773a5-1b08-48bc-9f65-958952afd4db/13116_toshima-ku_pref_2025_citygml_1_op_bldg_3dtiles_13116_toshima-ku_lod2_no_texture/tileset.json",
+"region": [
+139.67767,
+35.71243,
+139.75263,
+35.74593
+],
+"ubld": "https://assets.cms.plateau.reearth.io/assets/d0/b74723-d536-4f18-89fd-1770b143041f/13116_toshima-ku_pref_2025_citygml_1_op_ubld_3dtiles_lod4/tileset.json",
+"ubldRegion": [
+139.70939,
+35.72805,
+139.71337,
+35.73137
+]
+},
+{
+"code": "13117",
+"city": "北区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/ee/037a59-2e97-441b-b5bc-5744fac3b327/13117_kita-ku_pref_2025_citygml_1_op_bldg_3dtiles_13117_kita-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/31/7809c7-4856-4b02-9667-43769ada845b/13117_kita-ku_pref_2025_citygml_1_op_bldg_3dtiles_13117_kita-ku_lod2_no_texture/tileset.json",
+"region": [
+139.68947,
+35.73174,
+139.77066,
+35.79546
+]
+},
+{
+"code": "13118",
+"city": "荒川区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/78/8d45f8-5c53-4150-88ec-4ea19d2bf34b/13118_arakawa-ku_pref_2025_citygml_1_op_bldg_3dtiles_13118_arakawa-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/14/3bfbb7-a021-4fc4-95e7-7a4f6d8c4e2a/13118_arakawa-ku_pref_2025_citygml_1_op_bldg_3dtiles_13118_arakawa-ku_lod2_no_texture/tileset.json",
+"region": [
+139.74951,
+35.7248,
+139.81345,
+35.7542
+]
+},
+{
+"code": "13119",
+"city": "板橋区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/34/ef93b7-ac60-45f8-84be-b7985d8c06fb/13119_itabashi-ku_pref_2025_citygml_1_op_bldg_3dtiles_13119_itabashi-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/fa/9dd850-4b6b-4c55-b32e-081a5f23c8da/13119_itabashi-ku_pref_2025_citygml_1_op_bldg_3dtiles_13119_itabashi-ku_lod2_no_texture/tileset.json",
+"region": [
+139.62453,
+35.73584,
+139.72275,
+35.79952
+]
+},
+{
+"code": "13120",
+"city": "練馬区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/77/4ec481-2b86-4654-a600-95a52471d540/13120_nerima-ku_pref_2025_citygml_1_op_bldg_3dtiles_13120_nerima-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/e2/1a7f05-4810-4330-a66d-24956da0040b/13120_nerima-ku_pref_2025_citygml_1_op_bldg_3dtiles_13120_nerima-ku_lod2_no_texture/tileset.json",
+"region": [
+139.56303,
+35.71184,
+139.68111,
+35.77998
+]
+},
+{
+"code": "13121",
+"city": "足立区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/72/13a360-c4cd-41e6-bcf8-7064c1090069/13121_adachi-ku_pref_2025_citygml_1_op_bldg_3dtiles_13121_adachi-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/60/d9f227-68b4-41a4-a893-8b56bb826f3b/13121_adachi-ku_pref_2025_citygml_1_op_bldg_3dtiles_13121_adachi-ku_lod2_no_texture/tileset.json",
+"region": [
+139.73668,
+35.73924,
+139.85776,
+35.8175
+]
+},
+{
+"code": "13122",
+"city": "葛飾区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/a6/2a8fdb-8b94-4216-8350-b8be0dad54d4/13122_katsushika-ku_pref_2025_citygml_1_op_bldg_3dtiles_13122_katsushika-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/61/269e0d-405d-47e6-a28d-b955dfef8d34/13122_katsushika-ku_pref_2025_citygml_1_op_bldg_3dtiles_13122_katsushika-ku_lod2_no_texture/tileset.json",
+"region": [
+139.81339,
+35.71224,
+139.89055,
+35.79664
+]
+},
+{
+"code": "13123",
+"city": "江戸川区",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/47/58c2c1-5c6f-492a-b887-d00276dd2703/13123_edogawa-ku_pref_2025_citygml_1_op_bldg_3dtiles_13123_edogawa-ku_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/ca/d926ee-b9fd-44af-9643-e5f49bdf584a/13123_edogawa-ku_pref_2025_citygml_1_op_bldg_3dtiles_13123_edogawa-ku_lod2_no_texture/tileset.json",
+"region": [
+139.83372,
+35.63794,
+139.91755,
+35.75054
+]
+},
+{
+"code": "13201",
+"city": "八王子市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/9b/095ae0-b42a-4390-a1b7-74aceb3fbd7a/13201_hachioji-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/6c/e94de6-1d1c-4ac4-a175-f64cfe37e620/13201_hachioji-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.16646,
+35.59801,
+139.42987,
+35.71732
+]
+},
+{
+"code": "13202",
+"city": "立川市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/13/90122a-d0c0-42c5-9251-08c875db5dae/13202_tachikawa-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/cf/66ab03-4c19-4fe0-a842-9765eed9ff3b/13202_tachikawa-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.35356,
+35.68305,
+139.44608,
+35.74403
+]
+},
+{
+"code": "13203",
+"city": "武蔵野市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/20/609c62-a978-4692-a056-83b33b55e3c1/13203_musashino-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/55/67e201-40ed-463c-b2ea-ed20861ae182/13203_musashino-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.52475,
+35.69427,
+139.59547,
+35.72174
+]
+},
+{
+"code": "13204",
+"city": "三鷹市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/fe/bebf67-6c9f-4c61-820a-e3b97c7dd0a4/13204_mitaka-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/b5/3dedd3-b232-4e91-98d4-eedec649ca2f/13204_mitaka-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.52505,
+35.66002,
+139.59387,
+35.70703
+]
+},
+{
+"code": "13205",
+"city": "青梅市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/3e/7c6b8d-fe2d-498d-90c8-e07ac6231e19/13205_ome-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/d7/ec0354-0bac-48b5-8392-bdec782fd3d6/13205_ome-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.1416,
+35.75722,
+139.33019,
+35.84396
+]
+},
+{
+"code": "13206",
+"city": "府中市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/3d/928b9f-2733-4e74-bf2b-24ff074497e0/13206_fuchu-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/79/c4015c-990a-4b87-81f0-f157dfb5e014/13206_fuchu-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.43078,
+35.64945,
+139.52601,
+35.69959
+]
+},
+{
+"code": "13207",
+"city": "昭島市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/d1/fd608f-5a5e-4c07-a12f-692d5bb3256d/13207_akishima-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/32/d02abb-6745-4382-9bd5-c7039a076667/13207_akishima-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.33347,
+35.69152,
+139.39803,
+35.72633
+]
+},
+{
+"code": "13208",
+"city": "調布市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/34/f83e90-493a-4d23-bd6c-8e2824befd11/13208_chofu-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/d8/554eef-9fa3-4d1e-b48e-7d998daa1063/13208_chofu-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.51731,
+35.63626,
+139.59326,
+35.68725
+]
+},
+{
+"code": "13209",
+"city": "町田市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/25/83c3be-dfec-47f2-8cb8-2d9bad85d3eb/13209_machida-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/89/c1a90e-fde1-47d2-9005-5a72a502b113/13209_machida-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.27414,
+35.50125,
+139.50729,
+35.62319
+]
+},
+{
+"code": "13210",
+"city": "小金井市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/c0/0ce728-2b22-4d12-b74e-bf136131b5c3/13210_koganei-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/7e/9c6d68-c1f4-4032-971b-ca2faec6b962/13210_koganei-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.48458,
+35.68387,
+139.53395,
+35.71855
+]
+},
+{
+"code": "13211",
+"city": "小平市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/fb/72466e-3193-4a09-9408-66d4c6439619/13211_kodaira-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/a2/d8792f-ed31-4b89-8f70-aa4f8106a5c8/13211_kodaira-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.42357,
+35.70833,
+139.52467,
+35.74607
+]
+},
+{
+"code": "13212",
+"city": "日野市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/12/4243b6-cf41-4d1c-b9fc-9fe1e2cb1632/13212_hino-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/23/ac9ba1-07d8-4fdc-b8be-12dc07be4382/13212_hino-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.35716,
+35.63979,
+139.44053,
+35.68798
+]
+},
+{
+"code": "13213",
+"city": "東村山市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/8c/0cbffc-5db0-47cd-8d14-be85a21e4b6d/13213_higashimurayama-shi_city_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/db/58a178-e31c-4387-974f-3d2cf519e809/13213_higashimurayama-shi_city_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.44078,
+35.7344,
+139.5044,
+35.78138
+]
+},
+{
+"code": "13214",
+"city": "国分寺市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/cb/030869-6e9d-44d2-86f4-f629e9679e12/13214_kokubunji-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/f3/52d198-2458-4e83-9c18-b03597089944/13214_kokubunji-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.42838,
+35.68852,
+139.49154,
+35.7229
+]
+},
+{
+"code": "13215",
+"city": "国立市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/0f/f87610-5670-41eb-bbed-5c48960ba6e1/13215_kunitachi-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/1c/784cef-3f39-4aa6-9c06-2e8d3352d5f4/13215_kunitachi-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.41804,
+35.67082,
+139.45977,
+35.70373
+]
+},
+{
+"code": "13218",
+"city": "福生市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/16/651376-ae66-498f-af21-79a7805f7c12/13218_fussa-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/bb/1681ca-6e3a-49a0-866d-047c0a322188/13218_fussa-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.31577,
+35.71345,
+139.35506,
+35.75452
+]
+},
+{
+"code": "13219",
+"city": "狛江市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/9c/53484a-1c49-4408-a73a-3cdc8441541e/13219_komae-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/15/2e27c1-3ac8-41e6-8d14-da2037bb2ee9/13219_komae-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.56288,
+35.62081,
+139.59404,
+35.65071
+]
+},
+{
+"code": "13220",
+"city": "東大和市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/d8/2e3bd6-37dd-4ebf-9565-9a9edcaf0f70/13220_higashiyamato-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+139.40199,
+35.73049,
+139.45185,
+35.7686
+]
+},
+{
+"code": "13221",
+"city": "清瀬市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/a5/db7903-1280-4052-b63a-0eed46bda83a/13221_kiyose-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/96/182e7b-7546-4327-99c9-32a99f01bdd3/13221_kiyose-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.4959,
+35.76145,
+139.54734,
+35.80697
+]
+},
+{
+"code": "13222",
+"city": "東久留米市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/dd/6ecce9-9b95-4391-a4a8-8c7c4d44d545/13222_higashikurume-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/21/522ef3-201b-4b6f-b450-f3e6efcbd31f/13222_higashikurume-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.48667,
+35.73215,
+139.54794,
+35.77435
+]
+},
+{
+"code": "13223",
+"city": "武蔵村山市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/1b/8974b6-1898-4821-b81c-ed7024e08e82/13223_musashimurayama-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+139.35633,
+35.73255,
+139.4148,
+35.77153
+]
+},
+{
+"code": "13224",
+"city": "多摩市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/66/384aed-8228-44c1-b158-736eae199367/13224_tama-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/4f/c624c0-9749-462c-be3e-e97a026e9a6e/13224_tama-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.39429,
+35.60606,
+139.47217,
+35.65639
+]
+},
+{
+"code": "13225",
+"city": "稲城市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/dc/dd043f-78f3-463e-857a-7811a76682ab/13225_inagi-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/9f/262536-5b1a-49e7-b1eb-25a0bd5640fb/13225_inagi-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.46402,
+35.60458,
+139.52447,
+35.65175
+]
+},
+{
+"code": "13227",
+"city": "羽村市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/28/d66de7-0614-4375-a039-e0e01c8eb67b/13227_hamura-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+139.29312,
+35.74774,
+139.33805,
+35.78134
+]
+},
+{
+"code": "13228",
+"city": "あきる野市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/e2/58d905-d3e5-4139-89e3-fc31ce3d4fdf/13228_akiruno-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+139.14593,
+35.69567,
+139.32742,
+35.77246
+]
+},
+{
+"code": "13229",
+"city": "西東京市",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/bd/5f5d1b-f788-4308-bdf4-ae0498e53fc4/13229_nishitokyo-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"lod2": "https://assets.cms.plateau.reearth.io/assets/79/dadaec-f220-4681-bdb9-a7b2815195cf/13229_nishitokyo-shi_pref_2025_citygml_1_op_bldg_3dtiles_lod2_no_texture/tileset.json",
+"region": [
+139.51687,
+35.71125,
+139.56936,
+35.76154
+]
+},
+{
+"code": "13303",
+"city": "瑞穂町",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/59/b0cf97-ff35-44bc-bcdd-74d2f26e5e4c/13303_mizuho-machi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+139.31851,
+35.75279,
+139.36984,
+35.79642
+]
+},
+{
+"code": "13305",
+"city": "日の出町",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/a5/f22995-0e6a-49ae-9661-ec8aeaa640d8/13305_hinode-machi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+139.16602,
+35.73187,
+139.28442,
+35.78221
+]
+},
+{
+"code": "13307",
+"city": "檜原村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/ba/87cd78-ca37-470c-b479-c8da6c1fa13a/13307_hinohara-mura_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+139.01387,
+35.67975,
+139.16363,
+35.76761
+]
+},
+{
+"code": "13308",
+"city": "奥多摩町",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/dd/4bac20-0041-4ccc-afe8-dc71c9ac7349/13308_okutama-machi_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+138.94345,
+35.74537,
+139.17575,
+35.89769
+]
+},
+{
+"code": "13361",
+"city": "大島町",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/a6/edc0e7-c567-4e63-b919-4c7ef70414f3/13361_oshima-machi_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.35022,
+34.67992,
+139.44782,
+34.79753
+]
+},
+{
+"code": "13362",
+"city": "利島村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/48/19552a-73b5-42ad-9231-7486f0f320f9/13362_toshima-mura_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.27092,
+34.51388,
+139.2891,
+34.53198
+]
+},
+{
+"code": "13363",
+"city": "新島村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/1e/5f8b17-2ce7-4c76-bdcb-161fdeed4c76/13363_niijima-mura_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.20195,
+34.31915,
+139.2861,
+34.4239
+]
+},
+{
+"code": "13364",
+"city": "神津島村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/e3/14df11-ef0c-4b90-831e-acca531f73f9/13364_kozushima-mura_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.12171,
+34.18877,
+139.15689,
+34.24166
+]
+},
+{
+"code": "13381",
+"city": "三宅村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/a3/fbd199-5a08-4d54-8afb-adcb47f5f8e5/13381_miyake-mura_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.47495,
+34.04871,
+139.5656,
+34.12453
+]
+},
+{
+"code": "13382",
+"city": "御蔵島村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/b9/ef556f-c774-4bb5-aee7-0c6c1f6ff387/13382_mikurajima-mura_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.58404,
+33.86294,
+139.62729,
+33.89852
+]
+},
+{
+"code": "13401",
+"city": "八丈町",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/a8/b5338c-f7dd-4dd7-8872-aac990537c41/13401_hachijo-machi_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.7394,
+33.05932,
+139.85638,
+33.15768
+]
+},
+{
+"code": "13402",
+"city": "青ケ島村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/57/fc8c41-19d5-4567-b166-c67b5b34f440/13402_aogashima-mura_pref_2024_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2024,
+"region": [
+139.75654,
+32.4465,
+139.77375,
+32.47069
+]
+},
+{
+"code": "13421",
+"city": "小笠原村",
+"lod1": "https://assets.cms.plateau.reearth.io/assets/7c/2c70ea-bdd2-4a0a-9544-de8780a2fea6/13421_ogasawara-mura_pref_2025_citygml_1_op_bldg_3dtiles_lod1/tileset.json",
+"year": 2025,
+"region": [
+142.14294,
+26.60994,
+142.21983,
+27.10402
+]
+}
+]
