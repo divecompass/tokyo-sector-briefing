@@ -1,9 +1,10 @@
-// 地元エリア読み込み中の進み具合パネル。各データの取得状況と経過時間を表示する。
+// 学校と駅のエリア読み込み中の進み具合パネル。各データの取得状況と経過時間を表示する。
 type State = 'wait' | 'run' | 'done' | 'skip';
 interface Step { id: string; label: string; state: State; detail: string; t0: number; t1: number }
 
 const STEPS: [string, string][] = [
-  ['geo', '場所を検索'],
+  ['school', '学校を検索'],
+  ['station', '駅を探す（国土数値情報）'],
   ['dem', '標高（国土地理院）'],
   ['plateau', '建物の3Dモデル（PLATEAU）'],
   ['osm', '道路・地下通路（OpenStreetMap）'],
@@ -24,7 +25,7 @@ export class LoadPanel {
     this.cached = false;
     this.t0 = performance.now();
     this.steps = STEPS.map(([id, label]) => ({ id, label, state: 'wait', detail: '', t0: 0, t1: 0 }));
-    this.set('geo', 'run');
+    this.set('school', 'run');
     this.el.hidden = false;
     clearInterval(this.timer);
     this.timer = window.setInterval(() => this.render(), 500);
@@ -32,7 +33,12 @@ export class LoadPanel {
   }
   get active() { return !this.el.hidden; }
 
-  setName(name: string) { this.name = name; this.set('geo', 'done'); }
+  setName(name: string) { this.name = name; this.set('school', 'done'); this.set('station', 'done'); }
+  /** 学校・駅の検索結果を表示 */
+  found(id: 'school' | 'station', detail: string) {
+    this.set(id, 'done', detail);
+    if (id === 'school') this.set('station', 'run');
+  }
 
   private set(id: string, state: State, detail?: string) {
     const s = this.steps.find((x) => x.id === id);

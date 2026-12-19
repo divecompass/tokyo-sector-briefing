@@ -70,3 +70,33 @@ export async function applyN02(a: AreaData, log: (m: string) => void): Promise<b
   log(`N02 RAIL // LINES ${rails.length} / SUBWAY ${subs.length} / STATIONS ${stations.length}`);
   return true;
 }
+
+export interface StationHit { name: string; lat: number; lng: number; lines: string[] }
+
+/** 駅名を国土数値情報（同梱）から探す。同名の駅が複数あれば near に近いもの */
+export async function findStation(query: string, near: { lat: number; lng: number }): Promise<StationHit | null> {
+  const d = await loadN02();
+  if (!d) return null;
+  const q = query.trim().replace(/駅$/, '').replace(/\s+/g, '');
+  if (!q) return null;
+  const exact = d.stations.filter((s) => s.n === q);
+  const list = exact.length ? exact : d.stations.filter((s) => s.n.includes(q) || q.includes(s.n));
+  return pickNearest(list, near);
+}
+
+/** near に一番近い駅（駅名が空欄のとき） */
+export async function nearestStation(near: { lat: number; lng: number }): Promise<StationHit | null> {
+  const d = await loadN02();
+  return d ? pickNearest(d.stations, near) : null;
+}
+
+function pickNearest(list: N02Station[], near: { lat: number; lng: number }): StationHit | null {
+  if (!list.length) return null;
+  const dist = (s: N02Station) => Math.hypot((s.c[1] - near.lat) * 111000, (s.c[0] - near.lng) * 91000);
+  const best = [...list].sort((a, b) => dist(a) - dist(b))[0];
+  // 同じ駅名の別路線（JR と私鉄など）はまとめて 1 駅として扱い、位置は平均
+  const same = list.filter((s) => s.n === best.n && dist(s) - dist(best) < 400);
+  const lat = same.reduce((a, s) => a + s.c[1], 0) / same.length;
+  const lng = same.reduce((a, s) => a + s.c[0], 0) / same.length;
+  return { name: best.n + '駅', lat, lng, lines: [...new Set(same.map((s) => (/^(本線|.{0,2}線)$/.test(s.l) ? s.o + s.l : s.l)))] };
+}

@@ -76,10 +76,27 @@ export async function geocode(query: string): Promise<GeocodeResult> {
   throw new Error(`「${q}」を東京都内で見つけられませんでした`);
 }
 
-async function nominatim(q: string): Promise<GeocodeResult | null> {
+/** 学校名 → 緯度経度。学校（amenity=school/university/college など）を優先して探す */
+export async function geocodeSchool(query: string): Promise<GeocodeResult> {
+  const q = query.trim();
+  if (!q) throw new Error('学校名を入力してください');
+  let answered = false;
+  for (const t of [() => nominatim(q, 'school'), () => gsi(q)]) {
+    try {
+      const r = await t();
+      answered = true;
+      if (r) return r;
+    } catch { /* 次へ */ }
+  }
+  if (!answered)
+    throw new Error('地図サービスに接続できませんでした。ネット接続を確認してください（Claude のプレビュー画面など外部通信が制限された場所では使えません）');
+  throw new Error(`「${q}」を東京都内で見つけられませんでした。正式な学校名（例：○○区立△△中学校）で試してください`);
+}
+
+async function nominatim(q: string, prefer: 'station' | 'school' = 'station'): Promise<GeocodeResult | null> {
   const b = TOKYO_BOUNDS;
   const url =
-    'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=jp&accept-language=ja&bounded=1' +
+    'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&countrycodes=jp&accept-language=ja&bounded=1' +
     `&viewbox=${b.w},${b.n},${b.e},${b.s}&q=${encodeURIComponent(q)}`;
   const res = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error('Nominatim ' + res.status);
@@ -92,6 +109,12 @@ async function nominatim(q: string): Promise<GeocodeResult | null> {
   }
   return null;
   function score(r: { category?: string; type?: string }) {
+    if (prefer === 'school') {
+      if (r.category === 'amenity' && /^(school|university|college|kindergarten)$/.test(r.type ?? '')) return 4;
+      if (r.category === 'building' && /school|university|college/.test(r.type ?? '')) return 3;
+      if (r.type === 'station' || r.category === 'railway') return 0;
+      return 1;
+    }
     if (r.type === 'station' || r.category === 'railway') return 3;
     if (r.category === 'place' || r.category === 'boundary') return 2;
     return 1;

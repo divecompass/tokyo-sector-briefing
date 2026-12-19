@@ -3,9 +3,14 @@ import * as THREE from 'three';
 import type { City } from './city';
 import type { LatLng } from './geo';
 
-export type ShotKind = 'dive' | 'track' | 'dolly' | 'orbit' | 'under' | 'section' | 'walk';
+export type ShotKind = 'dive' | 'track' | 'dolly' | 'orbit' | 'under' | 'section' | 'walk' | 'route';
 
-export interface AreaSpec { key: string; name: string; sector: string; center: LatLng; radius: number }
+export interface Place extends LatLng { name: string }
+/** school と station があれば「学校と駅」モード */
+export interface AreaSpec { key: string; name: string; sector: string; center: LatLng; radius: number; school?: Place; station?: Place }
+
+/** 徒歩の分数（80m/分、不動産表示と同じ目安） */
+export const walkMinutes = (m: number) => Math.max(1, Math.ceil(m / 80));
 export interface Shot { area: string; kind: ShotKind; duration: number; label: string; reveal: 'slow' | 'fast' | 'none' }
 
 export const BPM = 120;
@@ -29,20 +34,28 @@ export const DEMO_SHOTS: Shot[] = [
   { area: 'shibuya', kind: 'walk', duration: 5 * BAR, label: 'UNDERGROUND WALKTHROUGH', reveal: 'none' },
 ];
 
-export function localShots(key: string, tier: 1 | 2 | 3 = 3): Shot[] {
-  const base: Shot[] = [
-    { area: key, kind: 'dive', duration: 4 * BAR, label: 'WIDE AREA DESCENT', reveal: 'slow' },
-    { area: key, kind: 'track', duration: 5 * BAR, label: 'STATION SURFACE SCAN', reveal: 'none' },
-    { area: key, kind: 'dolly', duration: 5 * BAR, label: 'MAIN STREET TRACKING', reveal: 'none' },
-    { area: key, kind: 'orbit', duration: 5 * BAR, label: 'LANDMARK ORBIT', reveal: 'none' },
-  ];
+export function localShots(key: string, tier: 1 | 2 | 3 = 3, school = false): Shot[] {
+  const base: Shot[] = school
+    ? [
+      // 学校と駅：学校へ降下 → 駅をロック → 駅から学校まで通学路を飛ぶ → 学校を一周
+      { area: key, kind: 'dive', duration: 4 * BAR, label: 'SCHOOL APPROACH', reveal: 'slow' },
+      { area: key, kind: 'track', duration: 4 * BAR, label: 'STATION LOCK', reveal: 'none' },
+      { area: key, kind: 'route', duration: 6 * BAR, label: 'COMMUTE ROUTE', reveal: 'none' },
+      { area: key, kind: 'orbit', duration: 5 * BAR, label: 'SCHOOL ORBIT', reveal: 'none' },
+    ]
+    : [
+      { area: key, kind: 'dive', duration: 4 * BAR, label: 'WIDE AREA DESCENT', reveal: 'slow' },
+      { area: key, kind: 'track', duration: 5 * BAR, label: 'STATION SURFACE SCAN', reveal: 'none' },
+      { area: key, kind: 'dolly', duration: 5 * BAR, label: 'MAIN STREET TRACKING', reveal: 'none' },
+      { area: key, kind: 'orbit', duration: 5 * BAR, label: 'LANDMARK ORBIT', reveal: 'none' },
+    ];
   // 地下街のある駅（TIER 1）は断面図・潜行・ウォークスルーまで見せる
   if (tier === 1)
     return [...base,
       { area: key, kind: 'section', duration: 4 * BAR, label: 'UNDERGROUND MALL CROSS SECTION', reveal: 'none' },
       { area: key, kind: 'under', duration: 5 * BAR, label: 'SUBSURFACE PENETRATION', reveal: 'none' },
       { area: key, kind: 'walk', duration: 5 * BAR, label: 'UNDERGROUND WALKTHROUGH', reveal: 'none' }];
-  return [...base, { area: key, kind: 'under', duration: 8 * BAR, label: 'RAIL / SUBSURFACE LAYER', reveal: 'none' }];
+  return [...base, { area: key, kind: 'under', duration: (school ? 6 : 8) * BAR, label: school ? 'STATION SUBSURFACE' : 'RAIL / SUBSURFACE LAYER', reveal: 'none' }];
 }
 
 /** 地下透過の度合い（ショット種別と進行度だけで決まる。音声の書き出しでも使う） */
@@ -62,6 +75,8 @@ export interface CamState {
   under: number;
   focus: THREE.Vector3; // スキャン原点＆ターゲットロック対象
   focusLabel: string;
+  /** 照準が何を指しているか（左上の大きな表示と中央の照準をそろえるため） */
+  role: 'school' | 'station' | 'route' | 'other';
   clipZ?: number; // 断面図：この z より手前（+z 側）を切り取る
 }
 
@@ -85,7 +100,11 @@ export function evalShot(kind: ShotKind, t: number, city: City): CamState {
   let fov = fovBase;
   let under = 0;
   let focus = T.clone();
-  let focusLabel = st.stationName || 'AREA CENTER';
+  const schoolMode = !!st.school;
+  const S = schoolMode && st.station ? st.station : T; // 駅（学校モード）
+  let role: CamState['role'] = schoolMode ? 'school' : 'other';
+  let focusLabel = schoolMode ? `SCHOOL // ${st.schoolName}` : st.stationName || 'AREA CENTER';
+  const stationLabel = () => { role = 'station'; focusLabel = `STATION // ${st.stationName}`; };
 
   switch (kind) {
     case 'dive': {
@@ -105,10 +124,11 @@ export function evalShot(kind: ShotKind, t: number, city: City): CamState {
       const e = easeOut(t);
       const alt = clamp(hRef * 1.35, 45, 150) + (1 - e) * 40;
       const dist = lerp(R * 0.85, R * 0.16, e);
-      pos.copy(T).addScaledVector(d, dist).addScaledVector(side, lerp(-60, 90, t));
+      pos.copy(S).addScaledVector(d, dist).addScaledVector(side, lerp(-60, 90, t));
       pos.y = city.groundAt(pos.x, pos.z) + alt;
-      look.copy(T).add(new THREE.Vector3(0, hRef * 0.3, 0));
+      look.copy(S).add(new THREE.Vector3(0, hRef * 0.3, 0));
       fov = lerp(fovBase, fovBase - 10, t);
+      if (schoolMode) { focus = S.clone(); stationLabel(); }
       break;
     }
     case 'dolly': {
@@ -126,14 +146,14 @@ export function evalShot(kind: ShotKind, t: number, city: City): CamState {
       break;
     }
     case 'orbit': {
-      const L = st.tallest.length() < R * 0.7 ? st.tallest.clone() : T.clone();
-      const r = 240 + st.maxH * 0.9;
+      const L = schoolMode ? T.clone() : st.tallest.length() < R * 0.7 ? st.tallest.clone() : T.clone();
+      const r = schoolMode ? 260 + hRef * 2 : 240 + st.maxH * 0.9;
       const a = 0.6 + t * Math.PI * 0.9;
-      const alt = lerp(Math.max(380, st.maxH * 3), Math.max(200, st.maxH * 1.6), ease(t));
+      const alt = schoolMode ? lerp(320, 140 + hRef, ease(t)) : lerp(Math.max(380, st.maxH * 3), Math.max(200, st.maxH * 1.6), ease(t));
       pos.set(L.x + Math.cos(a) * r, alt, L.z + Math.sin(a) * r);
       look.set(L.x, L.y * 0.55, L.z);
       focus = new THREE.Vector3(L.x, city.groundAt(L.x, L.z), L.z);
-      focusLabel = `LANDMARK H=${Math.round(st.maxH)}m`;
+      if (!schoolMode) focusLabel = `LANDMARK H=${Math.round(st.maxH)}m`;
       break;
     }
     case 'under': {
@@ -150,13 +170,18 @@ export function evalShot(kind: ShotKind, t: number, city: City): CamState {
         pos.set(C.x + Math.cos(a) * r, C.y + alt, C.z + Math.sin(a) * r);
         look.set(C.x, lerp(C.y, deepest, dive), C.z);
         focus = new THREE.Vector3(C.x, deepest, C.z);
+        if (schoolMode) stationLabel();
         focusLabel = under > 0.5 ? 'PLATEAU UNDERGROUND MALL' : focusLabel;
+        if (under > 0.5) role = 'other';
       } else {
         const r = lerp(lerp(R * 0.75, 340, hover), 230, dive);
         const alt = lerp(lerp(R * 0.9, 430, hover), -14, dive);
-        pos.set(T.x + Math.cos(a) * r, T.y + alt, T.z + Math.sin(a) * r);
-        look.set(T.x, T.y - lerp(0, 26, dive), T.z);
+        pos.set(S.x + Math.cos(a) * r, S.y + alt, S.z + Math.sin(a) * r);
+        look.set(S.x, S.y - lerp(0, 26, dive), S.z);
+        focus = S.clone();
+        if (schoolMode) stationLabel();
         focusLabel = under > 0.5 ? 'SUBSURFACE NETWORK' : focusLabel;
+        if (under > 0.5) role = 'other';
       }
       fov = lerp(fovBase, fovBase + 10, dive);
       break;
@@ -177,7 +202,7 @@ export function evalShot(kind: ShotKind, t: number, city: City): CamState {
       under = smooth(0.0, 0.25, t);
       focus = new THREE.Vector3(C.x, deepest, clipZ);
       focusLabel = 'CROSS SECTION';
-      return { pos, look, fov, under, focus, focusLabel, clipZ };
+      return { pos, look, fov, under, focus, focusLabel, role: 'other', clipZ };
     }
     case 'walk': {
       // 地下街の一人称ウォークスルー（目の高さ 1.6m）
@@ -194,10 +219,32 @@ export function evalShot(kind: ShotKind, t: number, city: City): CamState {
       under = 1;
       focus = new THREE.Vector3(p.x, p.y, p.z);
       focusLabel = 'WALKTHROUGH';
+      role = 'other';
+      break;
+    }
+    case 'route': {
+      // 駅から学校まで、通学路の少し後ろ上空を追いかける
+      const path = st.route;
+      if (!path) return evalShot('track', t, city);
+      const u0 = clamp(ease(clamp(t / 0.92, 0, 1)), 0, 1);
+      const p = path.getPointAt(u0);
+      const back = path.getPointAt(Math.max(0, u0 - 0.08));
+      const ahead = path.getPointAt(Math.min(1, u0 + 0.12));
+      const dir = new THREE.Vector3().subVectors(ahead, back).setY(0);
+      if (dir.lengthSq() < 1) dir.set(0, 0, -1);
+      dir.normalize();
+      // 建物の間に入って白飛びしないよう、高い建物より上から見下ろす
+      const alt = clamp(Math.max(hRef * 1.7, st.routeLength * 0.45), 120, 340);
+      pos.copy(p).addScaledVector(dir, -alt * 0.9).add(new THREE.Vector3(-dir.z * 40, alt, dir.x * 40));
+      look.copy(ahead).add(new THREE.Vector3(0, 6, 0));
+      fov = fovBase + 6;
+      focus = p.clone();
+      role = 'route';
+      focusLabel = `ROUTE // ${Math.round(st.routeLength)}m・徒歩約${walkMinutes(st.routeLength)}分`;
       break;
     }
   }
-  return { pos, look, fov, under, focus, focusLabel };
+  return { pos, look, fov, under, focus, focusLabel, role };
 }
 
 /** 各ショット内のビルドアップ段階（x=地形 y=鉄道 z=ワイヤー w=ソリッド） */

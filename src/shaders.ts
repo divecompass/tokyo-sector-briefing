@@ -67,7 +67,8 @@ float scanBand(vec3 wp) {
   float x = (d - uScanRadius) / uScanWidth;
   float band = exp(-x * x * 2.0);
   float trail = (d < uScanRadius) ? exp(-(uScanRadius - d) / (uScanWidth * 4.0)) * 0.12 : 0.0;
-  return (band + trail) * uLayerScan * step(0.0, uScanRadius);
+  // 発生直後（ターゲットのすぐ近く）は光らせない：近いカメラだと画面全体が白飛びするため
+  return (band + trail) * uLayerScan * smoothstep(30.0, 160.0, uScanRadius);
 }
 float fogF(float depth) {
   float f = uFogDensity * depth;

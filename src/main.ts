@@ -8,8 +8,9 @@ import { createUniforms } from './shaders';
 import { loadArea, loadBaked, serializeArea, LOD2_RADIUS } from './data';
 import { packPlateau, loadPlateau, loadUnderground, type PlateauMesh } from './plateau';
 import { buildCity, type City } from './city';
-import { geocode, fmtLat, fmtLng } from './geo';
-import { PRESETS, DEMO_SHOTS, localShots, evalShot, revealAt, BAR, type AreaSpec, type Shot, type CamState } from './sequence';
+import { geocodeSchool, fmtLat, fmtLng } from './geo';
+import { findStation, nearestStation } from './rail';
+import { PRESETS, DEMO_SHOTS, localShots, evalShot, revealAt, walkMinutes, BAR, type AreaSpec, type Place, type Shot, type CamState } from './sequence';
 import { BriefingAudio, encodeWav } from './audio';
 import { Hud, type HudState } from './hud';
 import { Recorder } from './recorder';
@@ -109,7 +110,7 @@ function ensureCity(key: string): Promise<City> {
     // デモの5エリアは同梱データを優先（無ければその場で取得）
     const preset = PRESETS.some((p) => p.key === key);
     let data = preset ? await loadBaked(`./data/${key}.json`, lg) : null;
-    // 地元エリア：以前に読み込んだ場所ならブラウザ内の保存データを使う
+    // 学校と駅のエリア：以前に読み込んだ場所ならブラウザ内の保存データを使う
     if (!data && !preset) {
       const hit = await cacheGet(spec.center.lat, spec.center.lng, spec.radius);
       if (hit) { data = hit.data; lg(`CACHE HIT // SAVED ${new Date(hit.savedAt).toISOString().slice(0, 10)}`); }
@@ -131,7 +132,9 @@ function ensureCity(key: string): Promise<City> {
     // 鉄道は国土数値情報（N02）に置き換え、人口メッシュを重ねる（どちらも同梱の東京都分）
     try { await applyN02(data, lg); } catch (e) { lg(`N02 SKIP: ${(e as Error).message}`); }
     try { data.pop = await loadPopCells(data.frame, data.radius); lg(`E-STAT ${data.pop.length} MESH`); } catch (e) { lg(`E-STAT SKIP: ${(e as Error).message}`); }
-    const city = buildCity(data, u);
+    // 学校と駅は、検索で決めた位置をそのまま 3D 上の目印にする（画面の表示と必ず一致させる）
+    const pt = (p: Place) => { const [x, z] = data!.frame.project(p.lat, p.lng); return { x, z, name: p.name }; };
+    const city = buildCity(data, u, spec.school ? { school: pt(spec.school), station: spec.station ? pt(spec.station) : undefined } : {});
     city.group.visible = false;
     scene.add(city.group);
     applyLayers(city);
@@ -429,7 +432,7 @@ function buildHud(shot: Shot | null, local: number): HudState {
 
   const tl = [
     `SYS.STATUS: ${status}`,
-    `MODE: ${playlistKey === 'demo' ? 'DEMO // TOKYO 5 SECTORS' : playlistKey ? 'LOCAL SECTOR' : '---'}`,
+    `MODE: ${playlistKey === 'demo' ? 'DEMO // TOKYO 5 SECTORS' : playlistKey ? 'SCHOOL // STATION // ROUTE' : '---'}`,
     `SHOT: ${shot ? `${shots.indexOf(shot) + 1}/${shots.length} ${shot.label}` : mode === 'free' ? 'FREE CAMERA' : '---'}`,
   ];
   if (st) tl.push(`STRUCT: ${st.count}  MAX.H: ${st.maxH.toFixed(0)}m  DENS: ${st.density.toFixed(0)}/km²`);
@@ -477,29 +480,72 @@ function buildHud(shot: Shot | null, local: number): HudState {
     altNorm: Math.max(0, camera.position.y) / 2500,
     depth: u.uUnder.value > 0.05 ? depth : camera.position.y,
     lock, credits: credits(), layers,
-    target: spec ? { en: spec.sector, ja: spec.sector !== spec.name ? spec.name : '', shot: shot ? `${String(shots.indexOf(shot) + 1).padStart(2, '0')}/${String(shots.length).padStart(2, '0')}` : '' } : null,
+    target: spec ? targetFor(spec, st, shot) : null,
   };
 }
 
-// ---------------- 地元エリア ----------------
+/** 左上の大きなターゲット表示。画面中央の TARGET LOCK と同じ対象（lastCam.role）を出す */
+function targetFor(spec: AreaSpec, st: City['stats'] | undefined, shot: Shot | null): HudState['target'] {
+  const no = shot ? `${String(shots.indexOf(shot) + 1).padStart(2, '0')}/${String(shots.length).padStart(2, '0')}` : '';
+  if (!spec.school) return { kicker: 'TARGET LOCK', en: spec.sector, ja: spec.sector !== spec.name ? spec.name : '', sub: '', shot: no };
+  const school = spec.school.name;
+  const station = st?.stationName || spec.station?.name || '';
+  const len = st?.routeLength ?? 0;
+  const walk = len ? `${Math.round(len)}m・徒歩約${walkMinutes(len)}分` : '';
+  const role = mode === 'play' && lastCam ? lastCam.role : 'school';
+  if (role === 'station') return { kicker: 'TARGET LOCK // STATION', en: station, ja: '', sub: `学校（${school}）まで ${walk}`, shot: no };
+  if (role === 'route') return { kicker: 'TARGET LOCK // ROUTE', en: '通学路', ja: '', sub: `${station} → ${school}　${walk}`, shot: no };
+  if (role === 'other') {
+    const lbl = lastCam?.focusLabel ?? '';
+    const ja = lbl === 'CROSS SECTION' ? '地下の断面図' : lbl === 'WALKTHROUGH' ? '地下街ウォークスルー' : '地下の通路';
+    return { kicker: `TARGET LOCK // ${lbl || 'SUBSURFACE'}`, en: station, ja, sub: '', shot: no };
+  }
+  return { kicker: 'TARGET LOCK // SCHOOL', en: school, ja: '', sub: walk ? `最寄り駅 ${station} から ${walk}` : '', shot: no };
+}
+
+// ---------------- あなたの学校と駅 ----------------
 const panel = new LoadPanel($('#loadpanel'));
 let panelKey = '';
-async function runLocal(query: string, radius: number, preset?: { lat: number; lng: number; name: string }) {
+/** 学校と駅の 2 点から、両方が入る範囲を決める */
+function schoolSpec(school: Place, station: Place): AreaSpec {
+  const d = Math.hypot((school.lat - station.lat) * 111000, (school.lng - station.lng) * 91000);
+  const center = { lat: (school.lat + station.lat) / 2, lng: (school.lng + station.lng) / 2 };
+  const radius = Math.round(Math.min(1500, Math.max(500, d / 2 + 400)) / 50) * 50;
+  const key = `school:${school.lat.toFixed(5)},${school.lng.toFixed(5)}|${station.lat.toFixed(5)},${station.lng.toFixed(5)}`;
+  return { key, name: school.name, sector: school.name, center, radius, school, station };
+}
+
+/** あなたの学校名と駅名から生成。駅名が空欄なら学校に一番近い駅 */
+async function runSchool(schoolQ: string, stationQ: string, preset?: { school: Place; station: Place }) {
   msg('');
   document.body.classList.remove('playing');
-  panel.start(preset?.name ?? query);
+  panel.start(preset?.school.name ?? schoolQ.trim());
   $('#intro').hidden = true;
   try {
-    const g = preset ? { ...preset, source: 'url' } : await geocode(query);
-    const key = `local:${g.lat.toFixed(5)},${g.lng.toFixed(5)},${radius}`;
-    const ascii = /^[\x20-\x7e]+$/.test(g.name);
-    specs.set(key, { key, name: g.name, sector: ascii ? g.name.toUpperCase() : g.name, center: { lat: g.lat, lng: g.lng }, radius });
-    panel.setName(`${g.name}（${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}）半径${radius}m`);
-    panelKey = key;
-    $('#intro').hidden = true;
-    const c = cities.get(key) ?? (await ensureCity(key));
+    let school: Place, station: Place;
+    if (preset) ({ school, station } = preset);
+    else {
+      const g = await geocodeSchool(schoolQ);
+      school = { lat: g.lat, lng: g.lng, name: g.name };
+      panel.found('school', `${g.name}（${g.source}）`);
+      const sq = stationQ.trim();
+      const hit = sq ? await findStation(sq, school) : await nearestStation(school);
+      if (!hit) throw new Error(sq ? `「${sq}」という駅が東京都内に見つかりません。駅名だけ（例：北品川）で入力してください` : '近くの駅が見つかりません');
+      station = { lat: hit.lat, lng: hit.lng, name: hit.name };
+      panel.found('station', `${hit.name}${sq ? '' : '（学校に一番近い駅）'}・${hit.lines.slice(0, 3).join('／')}`);
+    }
+    const d = Math.hypot((school.lat - station.lat) * 111000, (school.lng - station.lng) * 91000);
+    if (d > 2600) throw new Error(`${station.name}は${school.name}から約${(d / 1000).toFixed(1)}km 離れています。学校から歩ける最寄り駅を入力してください`);
+    const spec = schoolSpec(school, station);
+    specs.set(spec.key, spec);
+    $<HTMLInputElement>('#q').value = $<HTMLInputElement>('#intro-q').value = school.name;
+    $<HTMLInputElement>('#q-station').value = $<HTMLInputElement>('#intro-station').value = station.name.replace(/駅$/, '');
+    panel.setName(`${school.name} ／ ${station.name}（範囲 半径${spec.radius}m）`);
+    panelKey = spec.key;
+    const c = cities.get(spec.key) ?? (await ensureCity(spec.key));
     panel.done();
-    await play(localShots(key, c.stats.tier), key);
+    log(`ROUTE ${station.name} → ${school.name} ${Math.round(c.stats.routeLength)}m ${c.stats.routeOnRoads ? 'ON ROADS' : 'STRAIGHT (NO ROAD DATA)'}`);
+    await play(localShots(spec.key, c.stats.tier, true), spec.key);
   } catch (e) {
     const m = (e as Error).message || String(e);
     panel.fail(m);
@@ -530,13 +576,26 @@ function shareUrl() {
   url.search = '';
   url.hash = '';
   if (playlistKey && playlistKey !== 'demo') {
-    const s = specs.get(playlistKey)!;
-    url.searchParams.set('name', s.name);
-    url.searchParams.set('lat', s.center.lat.toFixed(5));
-    url.searchParams.set('lng', s.center.lng.toFixed(5));
-    url.searchParams.set('r', String(s.radius));
+    for (const [k, v] of Object.entries(placeParams(specs.get(playlistKey)!))) url.searchParams.set(k, v);
   } else url.searchParams.set('demo', '1');
   return url.toString();
+}
+function placeParams(s: AreaSpec): Record<string, string> {
+  if (!s.school || !s.station) return {};
+  return {
+    school: s.school.name, slat: s.school.lat.toFixed(5), slng: s.school.lng.toFixed(5),
+    station: s.station.name, tlat: s.station.lat.toFixed(5), tlng: s.station.lng.toFixed(5),
+  };
+}
+/** ?school=&slat=&slng=&station=&tlat=&tlng= を読む */
+function placesFromParams(p: URLSearchParams): { school: Place; station: Place } | null {
+  const n = (k: string) => { const v = p.get(k); return v != null && v !== '' && isFinite(+v) ? +v : null; };
+  const slat = n('slat'), slng = n('slng'), tlat = n('tlat'), tlng = n('tlng');
+  if (slat == null || slng == null || tlat == null || tlng == null) return null;
+  return {
+    school: { lat: slat, lng: slng, name: p.get('school') || '学校' },
+    station: { lat: tlat, lng: tlng, name: p.get('station') || '駅' },
+  };
 }
 function updateShareUrl() {
   try { history.replaceState(null, '', shareUrl()); } catch { /* sandbox 等 */ }
@@ -554,7 +613,7 @@ async function copyShare() {
 // ---------------- 動画書き出し ----------------
 async function startRecording() {
   if (!Recorder.supported()) { msg('このブラウザは動画書き出しに対応していません'); return; }
-  if (!shots.length) { msg('先にデモか地元エリアを再生してください'); return; }
+  if (!shots.length) { msg('先にデモか学校と駅を再生してください'); return; }
   // 書き出しは頭から。データを全部読み込んでから開始してカクつきを防ぐ
   const keys = [...new Set(shots.map((s) => s.area))];
   msg('書き出し準備中（データ読み込み）…');
@@ -587,14 +646,11 @@ async function stopRecording() {
 // ---------------- UI ----------------
 $('#search').addEventListener('submit', (e) => {
   e.preventDefault();
-  const q = $<HTMLInputElement>('#q').value;
-  runLocal(q, +$<HTMLSelectElement>('#radius').value);
+  runSchool($<HTMLInputElement>('#q').value, $<HTMLInputElement>('#q-station').value);
 });
 $('#intro-search').addEventListener('submit', (e) => {
   e.preventDefault();
-  const q = $<HTMLInputElement>('#intro-q').value;
-  $<HTMLInputElement>('#q').value = q;
-  runLocal(q, +$<HTMLSelectElement>('#radius').value);
+  runSchool($<HTMLInputElement>('#intro-q').value, $<HTMLInputElement>('#intro-station').value);
 });
 $('#intro-demo').addEventListener('click', runDemo);
 $('#btn-demo').addEventListener('click', runDemo);
@@ -629,36 +685,33 @@ addEventListener('keydown', (e) => {
   if (e.key === ' ' && shots.length) { e.preventDefault(); if (mode === 'play') stopPlayback(); else play(shots, playlistKey); }
 });
 
-// URL パラメータ：?lat=&lng=&name=&r= で地元エリア、?demo=1 でデモ
+// URL パラメータ：?school=&slat=&slng=&station=&tlat=&tlng= で学校と駅、?demo=1 でデモ
 const params = new URLSearchParams(location.search);
-if (params.has('lat') && params.has('lng')) {
-  const lat = +params.get('lat')!, lng = +params.get('lng')!;
-  const name = params.get('name') || `${lat.toFixed(4)},${lng.toFixed(4)}`;
-  const r = Math.min(1500, Math.max(300, +(params.get('r') || 800)));
-  $<HTMLInputElement>('#intro-q').value = name;
-  $<HTMLInputElement>('#q').value = name;
+const shared = placesFromParams(params);
+if (shared) {
+  $<HTMLInputElement>('#intro-q').value = $<HTMLInputElement>('#q').value = shared.school.name;
+  $<HTMLInputElement>('#intro-station').value = $<HTMLInputElement>('#q-station').value = shared.station.name.replace(/駅$/, '');
   // 音声の自動再生制限があるため、ボタン押下で開始
-  $('#intro-demo').textContent = `▶ ${name} のブリーフィングを再生`;
+  $('#intro-demo').textContent = `▶ ${shared.school.name} のブリーフィングを再生`;
   $('#intro-demo').replaceWith($('#intro-demo').cloneNode(true));
-  $('#intro-demo').addEventListener('click', () => runLocal(name, r, { lat, lng, name }));
+  $('#intro-demo').addEventListener('click', () => runSchool('', '', shared));
 } else if (params.get('q')) {
   $<HTMLInputElement>('#intro-q').value = params.get('q')!;
 }
 
 // ---------------- 書き出しモード（Remotion 用）----------------
 // ?capture=1 で開くと UI を隠し、親ウィンドウからの seek 要求に合わせて 1 フレームずつ描く。
-// 例：?capture=1&demo=1 / ?capture=1&lat=..&lng=..&r=..&name=..
+// 例：?capture=1&demo=1 / ?capture=1&school=..&slat=..&slng=..&station=..&tlat=..&tlng=..
 async function prepareCapture(p: URLSearchParams): Promise<number> {
   let list: Shot[];
   let key = 'demo';
-  if (p.has('lat') && p.has('lng')) {
-    const lat = +p.get('lat')!, lng = +p.get('lng')!;
-    const name = p.get('name') || `${lat.toFixed(4)},${lng.toFixed(4)}`;
-    const r = Math.min(1500, Math.max(300, +(p.get('r') || 800)));
-    key = `local:${lat.toFixed(5)},${lng.toFixed(5)},${r}`;
-    specs.set(key, { key, name, sector: /^[\x20-\x7e]+$/.test(name) ? name.toUpperCase() : name, center: { lat, lng }, radius: r });
+  const places = placesFromParams(p);
+  if (places) {
+    const spec = schoolSpec(places.school, places.station);
+    specs.set(spec.key, spec);
+    key = spec.key;
     const c = await ensureCity(key);
-    list = localShots(key, c.stats.tier);
+    list = localShots(key, c.stats.tier, true);
   } else list = DEMO_SHOTS;
   for (const k of new Set(list.map((s) => s.area))) await ensureCity(k);
   shots = list;
@@ -757,7 +810,7 @@ if (!captureMode) frame();
     };
     return { json: serializeArea(a), bin: await b64(a.plateau), mall: await b64(a.mall) };
   },
-  playArea: async (key: string) => { const c = await ensureCity(key); await play(localShots(key, c.stats.tier), key); },
+  playArea: async (key: string) => { const c = await ensureCity(key); await play(localShots(key, c.stats.tier, !!specs.get(key)?.school), key); },
   startRecording, stopRecording, recorder, prepareCapture, seek, renderAudioWav,
   setLayer: (k: keyof typeof layerOn, on: boolean) => { layerOn[k] = on; for (const c of cities.values()) applyLayers(c); },
-  scene, camera, cities, u, ensureCity, specs, runDemo, runLocal, setFree };
+  scene, camera, cities, u, ensureCity, specs, runDemo, runSchool, setFree };

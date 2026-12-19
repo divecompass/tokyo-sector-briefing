@@ -63,7 +63,7 @@ button[disabled] { opacity: 0.4; cursor: default; }
 .lock-text { position: absolute; left: 44px; top: -36px; white-space: nowrap; color: #ff6b5e; font-size: 13px; text-shadow: 0 0 6px rgba(255, 59, 48, 0.7); }
 #lock-sub { color: rgba(255, 200, 190, 0.85); }
 
-#topbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(720px, 92vw); display: grid; gap: 6px; pointer-events: auto; }
+#topbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(720px, 92vw); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; pointer-events: auto; }
 #search { display: flex; gap: 6px; }
 #search input, #intro-search input { flex: 1; min-width: 0; font: 16px var(--jp); color: #e6fbff; background: rgba(3, 12, 28, 0.8); border: 1px solid rgba(0, 240, 255, 0.5); padding: 8px 12px; }
 #search select, #controls select { font: 13px var(--jp); color: var(--cyan-soft); background: rgba(3, 12, 28, 0.8); border: 1px solid rgba(0, 240, 255, 0.45); padding: 0 6px; }
@@ -108,7 +108,14 @@ h2 { font-size: 28px; }
 .intro-box p { color: #cfeff5; line-height: 1.6; }
 .intro-box .note { font-size: 13px; color: rgba(207, 239, 245, 0.7); }
 .intro-actions { display: grid; gap: 10px; margin: 18px 0 8px; }
-#intro-search { display: flex; gap: 6px; }
+#intro-search { display: grid; gap: 8px; }
+#intro-search .field { display: grid; gap: 4px; font: 13px var(--jp); color: var(--cyan-soft); }
+#intro-search .field small { color: rgba(207, 239, 245, 0.6); }
+#intro-search button { min-height: 44px; }
+#search input.station { flex: 0.6; }
+#search input { width: 0; }
+#tgt-sub { margin-top: 6px; font: 700 15px/1.3 var(--jp); color: #ffd38a; text-shadow: 0 0 8px rgba(245, 158, 11, 0.55); }
+#tgt-sub[hidden] { display: none; }
 button.primary { background: rgba(0, 240, 255, 0.18); color: #fff; font-size: 16px; min-height: 48px; }
 #download[hidden] { display: none; }
 #download { display: inline-block; margin-top: 12px; color: var(--amber); font-size: 15px; }
@@ -116,6 +123,7 @@ button.primary { background: rgba(0, 240, 255, 0.18); color: #fff; font-size: 16
 @media (max-width: 720px) {
   #tgt-en { font-size: 24px; }
   #tgt-ja { font-size: 15px; }
+  #tgt-sub { font-size: 12px; }
   pre { font-size: 11px; }
   #log { display: none; }
   .corner { padding: 12px 14px; }

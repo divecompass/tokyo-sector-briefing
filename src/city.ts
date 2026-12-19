@@ -26,7 +26,16 @@ export interface AreaStats {
   mallBox: THREE.Box3 | null;
   walkPath: THREE.CatmullRomCurve3 | null; // 地下街の一人称ウォークスルー経路
   walkLevel: number;
+  /** 学校モード：学校の位置・名前、駅→学校の通学路（道路に沿った最短経路。道路が無ければ直線） */
+  school: THREE.Vector3 | null;
+  schoolName: string;
+  route: THREE.CatmullRomCurve3 | null;
+  routeLength: number; // m
+  routeOnRoads: boolean;
 }
+
+/** 学校モードで指定する地点（ローカル座標） */
+export interface Poi { school?: { x: number; z: number; name: string }; station?: { x: number; z: number; name: string } }
 
 export interface City {
   group: THREE.Group;
@@ -49,7 +58,7 @@ function signedArea(r: XZ[]) {
   return a / 2;
 }
 
-export function buildCity(data: AreaData, u: Uniforms): City {
+export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
   const group = new THREE.Group();
   const R = data.radius;
   const dem = data.dem;
@@ -329,14 +338,60 @@ export function buildCity(data: AreaData, u: Uniforms): City {
     ring.position.set(s.x, y + 1.5, s.z);
     markers.push(ring);
   }
-  const target = station ? station.clone() : new THREE.Vector3(0, groundAt(0, 0), 0);
-  if (station && best > R * 0.6) target.set(0, groundAt(0, 0), 0);
-  const tRing = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), ringMaterial(u, '#ff3b30', 0.45, 1));
+  // 学校モード：利用者が選んだ駅を「駅」とし、学校をメインのターゲットにする
+  if (poi.station) {
+    station = new THREE.Vector3(poi.station.x, groundAt(poi.station.x, poi.station.z), poi.station.z);
+    stationName = poi.station.name;
+  }
+  let school: THREE.Vector3 | null = null;
+  let route: THREE.CatmullRomCurve3 | null = null;
+  let routeLength = 0;
+  let routeOnRoads = false;
+  const routeObjs: THREE.Object3D[] = [];
+  if (poi.school) {
+    school = new THREE.Vector3(poi.school.x, groundAt(poi.school.x, poi.school.z), poi.school.z);
+    if (station) {
+      const r = findRoute(data.roads, [station.x, station.z], [school.x, school.z]);
+      routeOnRoads = !!r;
+      const pts2 = r ?? [[station.x, station.z], [school.x, school.z]] as XZ[];
+      // 直線のときは途中にも点を置き、地形に沿わせる
+      const dense: XZ[] = [];
+      for (let i = 0; i < pts2.length; i++) {
+        if (i > 0) {
+          const [ax, az] = pts2[i - 1], [bx, bz] = pts2[i];
+          const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 20);
+          for (let k = 1; k < n; k++) dense.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+        }
+        dense.push(pts2[i]);
+      }
+      for (let i = 1; i < dense.length; i++) routeLength += Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]);
+      route = new THREE.CatmullRomCurve3(dense.map(([x, z]) => new THREE.Vector3(x, groundAt(x, z), z)), false, 'centripetal');
+      const rm = new THREE.Mesh(
+        ribbonGeometry([{ pts: dense, kind: 'route', depth: 0 }], 9, groundAt, () => true, 2.2),
+        ribbonMaterial(u, '#f59e0b', 1, false, 0.8, !routeOnRoads),
+      );
+      rm.renderOrder = 8;
+      routeObjs.push(rm);
+      group.add(rm);
+    }
+  }
+  const target = school ? school.clone() : station ? station.clone() : new THREE.Vector3(0, groundAt(0, 0), 0);
+  if (!school && station && best > R * 0.6) target.set(0, groundAt(0, 0), 0);
+  const tRing = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), ringMaterial(u, school ? '#f59e0b' : '#ff3b30', 0.45, 1));
   tRing.rotation.x = -Math.PI / 2;
   tRing.position.copy(target).add(new THREE.Vector3(0, 2, 0));
-  const pin = makePin(u);
+  const pin = makePin(u, school ? '#f59e0b' : '#ff3b30');
   pin.position.copy(target);
   markers.push(tRing, pin);
+  if (school && station) {
+    // 利用者の駅にも目印（赤）
+    const sRing = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), ringMaterial(u, '#ff3b30', 0.6, 0.9));
+    sRing.rotation.x = -Math.PI / 2;
+    sRing.position.copy(station).add(new THREE.Vector3(0, 2, 0));
+    const sPin = makePin(u, '#ff3b30', 0.55);
+    sPin.position.copy(station);
+    markers.push(sRing, sPin);
+  }
   for (const m of markers) { m.renderOrder = 7; group.add(m); }
 
   heights.sort((a, b) => a - b);
@@ -362,6 +417,11 @@ export function buildCity(data: AreaData, u: Uniforms): City {
     mallBox,
     walkPath,
     walkLevel,
+    school,
+    schoolName: poi.school?.name ?? '',
+    route,
+    routeLength,
+    routeOnRoads,
   };
 
   const layers = {
@@ -370,7 +430,7 @@ export function buildCity(data: AreaData, u: Uniforms): City {
     underground: [...subObjs, ...mallObjs],
     pop: popObjs,
     terrain: [terrain, roads, water],
-    markers,
+    markers: [...markers, ...routeObjs],
   };
 
   let sorted = false;
@@ -428,14 +488,15 @@ function ribbonGeometry(lines: Polyline[], width: number, groundAt: (x: number, 
 }
 
 /** ターゲットピン：細い光柱＋浮遊する逆三角形 */
-function makePin(u: Uniforms) {
+function makePin(u: Uniforms, color = '#ff3b30', scale = 1) {
   const g = new THREE.Group();
-  const beamGeo = new THREE.CylinderGeometry(0.8, 0.8, 320, 6, 1, true);
-  beamGeo.translate(0, 160, 0);
-  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(9, 22, 4), new THREE.MeshBasicMaterial({ color: '#ff3b30', wireframe: true, transparent: true, opacity: 0.95 }));
+  const H = 320 * scale;
+  const beamGeo = new THREE.CylinderGeometry(0.8, 0.8, H, 6, 1, true);
+  beamGeo.translate(0, H / 2, 0);
+  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(9 * scale, 22 * scale, 4), new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.95 }));
   cone.rotation.x = Math.PI;
-  cone.position.y = 340;
+  cone.position.y = H + 20 * scale;
   g.add(beam, cone);
   g.onBeforeRender = () => { cone.rotation.y = u.uTime.value * 1.5; };
   // onBeforeRender は Group では呼ばれないため cone 側にも設定
@@ -535,4 +596,60 @@ function sortSegmentsByLength(g: THREE.BufferGeometry) {
     }
     g.setAttribute(name, new THREE.BufferAttribute(dst, k, attr.normalized));
   }
+}
+
+/**
+ * 道路（OSM）のつながりから、駅→学校の最短経路を探す（ダイクストラ法）。
+ * 道路の頂点を 1m 単位で同一視して交差点をつなぐ。駅・学校から最寄りの道路頂点までは直線で結ぶ。
+ * 道路データが無い・つながっていないときは null（呼び出し側で直線にする）。
+ */
+function findRoute(roads: Polyline[], from: XZ, to: XZ): XZ[] | null {
+  const walkable = roads.filter((r) => r.kind !== 'motorway' && r.kind !== 'trunk');
+  if (!walkable.length) return null;
+  const key = (p: XZ) => `${Math.round(p[0])},${Math.round(p[1])}`;
+  const nodes = new Map<string, XZ>();
+  const adj = new Map<string, Array<[string, number]>>();
+  const link = (a: string, b: string, w: number) => {
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.has(b)) adj.set(b, []);
+    adj.get(a)!.push([b, w]);
+    adj.get(b)!.push([a, w]);
+  };
+  for (const r of walkable)
+    for (let i = 0; i < r.pts.length; i++) {
+      const k = key(r.pts[i]);
+      nodes.set(k, r.pts[i]);
+      if (i > 0) link(key(r.pts[i - 1]), k, Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]));
+    }
+  const nearest = (p: XZ) => {
+    let bk = '', bd = Infinity;
+    for (const [k, q] of nodes) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; bk = k; } }
+    return { k: bk, d: bd };
+  };
+  const s = nearest(from), t = nearest(to);
+  if (!s.k || !t.k || s.d > 250 || t.d > 250) return null;
+  // ダイクストラ（二分ヒープ）
+  const dist = new Map<string, number>([[s.k, 0]]);
+  const prev = new Map<string, string>();
+  const heap: Array<[number, string]> = [[0, s.k]];
+  const push = (e: [number, string]) => { heap.push(e); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0]; const last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  while (heap.length) {
+    const [d, k] = pop();
+    if (k === t.k) break;
+    if (d > (dist.get(k) ?? Infinity)) continue;
+    for (const [n, w] of adj.get(k) ?? []) {
+      const nd = d + w;
+      if (nd < (dist.get(n) ?? Infinity)) { dist.set(n, nd); prev.set(n, k); push([nd, n]); }
+    }
+  }
+  if (!dist.has(t.k)) return null;
+  const path: XZ[] = [to];
+  for (let k: string | undefined = t.k; k; k = prev.get(k)) path.push(nodes.get(k)!);
+  path.push(from);
+  path.reverse();
+  // 直線距離の 3 倍を超える大回りは信用しない
+  const len = path.reduce((a, p, i) => (i ? a + Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) : 0), 0);
+  if (len > 3 * Math.hypot(to[0] - from[0], to[1] - from[1]) + 300) return null;
+  return path;
 }

@@ -9,8 +9,8 @@ export interface HudState {
   lock: { x: number; y: number; visible: boolean; label: string; sub: string } | null;
   credits: string[];
   layers: string[];
-  /** 左上の大きなターゲット表示 */
-  target: { en: string; ja: string; shot: string } | null;
+  /** 左上の大きなターゲット表示。画面中央のロック表示と同じ対象を指す */
+  target: { kicker: string; en: string; ja: string; sub: string; shot: string } | null;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -21,6 +21,8 @@ export class Hud {
   private tgtEn = $('#tgt-en');
   private tgtJa = $('#tgt-ja');
   private tgtShot = $('#tgt-shot');
+  private tgtKicker = $('#tgt-kicker');
+  private tgtSub = $('#tgt-sub');
   private tr = $('#hud-tr');
   private br = $('#hud-br-text');
   private credits = $('#credits');
@@ -76,7 +78,7 @@ export class Hud {
     setText(this.tl, s.tl.join('\n'));
     this.tgt.hidden = !s.target;
     if (s.target) {
-      if (this.tgtEn.textContent !== s.target.en) {
+      if (this.tgtEn.textContent !== s.target.en || this.tgtKicker.textContent !== s.target.kicker) {
         // 対象が変わったときだけ、ロックオン風に一瞬光らせる
         this.tgt.classList.remove('acquire');
         void this.tgt.offsetWidth;
@@ -84,6 +86,9 @@ export class Hud {
       }
       setText(this.tgtEn, s.target.en);
       setText(this.tgtJa, s.target.ja);
+      setText(this.tgtKicker, s.target.kicker);
+      setText(this.tgtSub, s.target.sub);
+      this.tgtSub.hidden = !s.target.sub;
       setText(this.tgtShot, s.target.shot ? `SHOT ${s.target.shot}` : '');
     }
     setText(this.tr, s.tr.join('\n'));
@@ -128,7 +133,7 @@ export function drawHud(g: CanvasRenderingContext2D, w: number, h: number, s: Hu
   if (s.target) {
     g.fillStyle = '#f59e0b';
     g.font = `${Math.round(11 * k)}px "Share Tech Mono", monospace`;
-    g.fillText(`TARGET LOCK${s.target.shot ? '  //  SHOT ' + s.target.shot : ''}`, pad + 10 * k, ty);
+    g.fillText(`${s.target.kicker}${s.target.shot ? '   SHOT ' + s.target.shot : ''}`, pad + 10 * k, ty);
     ty += 16 * k;
     g.fillStyle = '#ffffff';
     g.shadowBlur = 14 * k;
@@ -141,11 +146,18 @@ export function drawHud(g: CanvasRenderingContext2D, w: number, h: number, s: Hu
       g.fillStyle = '#7df9ff';
       g.fillText(s.target.ja, pad + 10 * k + wEn + 14 * k, ty + big * 0.38);
     }
+    let barH = 16 * k + big;
+    if (s.target.sub) {
+      g.font = `700 ${Math.round(15 * k)}px "Noto Sans JP", sans-serif`;
+      g.fillStyle = '#ffd38a';
+      g.fillText(s.target.sub, pad + 10 * k, ty + big + 8 * k);
+      barH += 26 * k;
+    }
     g.fillStyle = '#f59e0b';
     g.shadowBlur = 0;
-    g.fillRect(pad, pad + 2 * k, 3 * k, 16 * k + big);
+    g.fillRect(pad, pad + 2 * k, 3 * k, barH);
     g.shadowBlur = 6 * k;
-    ty += big + 10 * k;
+    ty += barH - 6 * k;
     g.font = `${fs}px "Share Tech Mono", "Noto Sans JP", monospace`;
     g.fillStyle = cyan;
   }
