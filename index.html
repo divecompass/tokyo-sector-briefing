@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TOKYO SECTOR BRIEFING</title>
   <meta name="claude:search" content="東京の街をオープンデータから SF 監視ブリーフィング風の 3D 映像にするブラウザアプリ。新宿・歌舞伎町・銀座・浅草・渋谷を巡るデモを再生し、レイヤー切替や自由カメラ、動画書き出しができる。暗い背景にシアンの発光ワイヤーフレームと四隅のテレメトリ HUD が重なる、戦術マップ風の見た目。" />
-  <meta name="description" content="あなたの学校と最寄り駅を、オープンデータから SF 監視ブリーフィング風の 3D 映像にするブラウザアプリ（東京都内）" />
+  <meta name="description" content="あなたの中学校と最寄り駅を、オープンデータから SF 監視ブリーフィング風の 3D 映像にするブラウザアプリ（東京都内）" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-ChIw8h1w.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CYshTt-_.css">
+  <script type="module" crossorigin src="./assets/index-pgFnIsJJ.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CK_kUfKE.css">
 </head>
 <body>
   <div id="stage"></div>
@@ -57,8 +57,11 @@
 
     <div id="topbar">
       <form id="search" autocomplete="off">
-        <input id="q" name="school" type="search" placeholder="学校名（例：品川女子学院）" aria-label="あなたの学校名" required />
-        <input id="q-station" name="station" type="search" placeholder="最寄り駅（例：北品川）" aria-label="最寄り駅（空欄なら学校に一番近い駅）" class="station" />
+        <div class="combo">
+          <input id="q" name="school" type="text" placeholder="中学校名（例：成城学園中学校）" aria-label="あなたの中学校名" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-list" />
+          <ul id="q-list" class="suggest" role="listbox" hidden></ul>
+        </div>
+        <output id="q-station" class="station-auto" aria-label="最寄り駅（自動）">最寄り駅：自動</output>
         <button type="submit" id="go">生成</button>
       </form>
       <div id="controls">
@@ -83,13 +86,17 @@
     <div class="intro-box">
       <div class="kicker">OPEN DATA × THREE.JS // SECTOR BRIEFING SYSTEM</div>
       <h1>TOKYO SECTOR BRIEFING</h1>
-      <p>あなたの学校と最寄り駅を入れると、学校・駅・通学路をオープンデータから SF 監視ブリーフィング風の 3D 映像にします（東京都内）。</p>
+      <p>あなたの中学校名を入れると、最寄り駅を自動で見つけて、学校・駅・通学路をオープンデータから SF 監視ブリーフィング風の 3D 映像にします（東京都内）。</p>
       <div class="intro-actions">
         <button id="intro-demo" class="primary">▶ 東京5エリアのデモを見る</button>
         <form id="intro-search">
-          <label class="field"><span>あなたの学校名</span><input id="intro-q" type="search" placeholder="例：品川女子学院" required /></label>
-          <label class="field"><span>最寄り駅 <small>（空欄なら学校に一番近い駅）</small></span><input id="intro-station" type="search" placeholder="例：北品川" /></label>
-          <button type="submit">学校と駅で生成</button>
+          <label class="field" for="intro-q"><span>あなたの中学校名 <small>（入力すると候補が出ます）</small></span></label>
+          <div class="combo">
+            <input id="intro-q" type="text" placeholder="例：成城学園中学校" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="intro-list" />
+            <ul id="intro-list" class="suggest" role="listbox" hidden></ul>
+          </div>
+          <output id="intro-station" class="station-auto">最寄り駅：学校を選ぶと自動で決まります</output>
+          <button type="submit">この中学校で生成</button>
         </form>
       </div>
       <p class="note">音が出ます。データは PLATEAU・OpenStreetMap・国土地理院からその場で読み込むため、最初の表示に数十秒かかることがあります。</p>
