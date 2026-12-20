@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TOKYO SCHOOL MAP</title>
+  <meta name="description" content="竹芝から青山学院中等部まで、歩いて・電車に乗って・地下街を歩く道のりを、オープンデータだけで描く SF 作戦ブリーフィング風の映像" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="./assets/map-yjGZf2zK.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/popmesh-CtGQBCHT.js">
+  <link rel="stylesheet" crossorigin href="./assets/popmesh-C8XX0lXt.css">
+  <link rel="stylesheet" crossorigin href="./assets/map-CnPnX-Wy.css">
+</head>
+<body class="map-page">
+  <main id="screen">
+    <canvas id="film" width="1920" height="1080" aria-label="ブリーフィング映像"></canvas>
+  </main>
+
+  <div id="bar" role="toolbar" aria-label="再生の操作">
+    <a id="btn-home" href="./?portal=1" title="サービスを選び直す">← サービス選択</a>
+    <button id="btn-play">▶ 再生</button>
+    <input id="seek" type="range" min="0" value="0" aria-label="再生位置" />
+    <span id="time">0:00</span>
+    <button id="btn-mute">音：オン</button>
+    <button id="btn-share">共有リンク</button>
+    <button id="btn-rec">● 動画書き出し</button>
+    <select id="quality" aria-label="画質">
+      <option value="high">画質：高（1080p）</option>
+      <option value="medium">画質：中（900p）</option>
+      <option value="low">画質：低（720p）</option>
+    </select>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <section id="intro">
+    <div class="intro-box">
+      <div class="kicker">OPEN DATA × CODE-RENDERED BRIEFING // SCHOOL MAP</div>
+      <h1>TOKYO SCHOOL MAP</h1>
+      <p>ターゲットは <b>青山学院中等部</b>（渋谷）。入口は <b>竹芝</b>。海から竹芝に上陸し、歩いて大門駅へ、都営大江戸線（六本木を通過）から青山一丁目で東京メトロ半蔵門線に乗り換えて渋谷へ。渋谷の地下街を歩き、地上に出て学校まで歩く道のりを、「SF 作戦ブリーフィング」風の約98秒の映像にします。すべてオープンデータから、コードで1コマずつ描いています。</p>
+      <div class="intro-actions">
+        <button id="map-demo" class="primary">▶ ブリーフィングを再生</button>
+      </div>
+      <p class="note">音が出ます。建物・地下街のデータを読み込むため、最初の表示に十数秒かかることがあります。</p>
+      <p class="note"><a href="./?portal=1">← サービス選択にもどる</a></p>
+    </div>
+  </section>
+
+  <section id="endcard" hidden>
+    <div class="intro-box">
+      <div class="kicker">BRIEFING COMPLETE</div>
+      <div class="intro-actions">
+        <button id="end-replay" class="primary">もう一度再生</button>
+        <a id="download" hidden>動画をダウンロード</a>
+      </div>
+      <h3>データの出典</h3>
+      <ul id="credits-list"></ul>
+    </div>
+  </section>
+
+</body>
+</html>

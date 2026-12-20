@@ -9,8 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-CekP0M-B.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-C1L4mMpZ.css">
+  <script type="module" crossorigin src="./assets/index-Bh_gwuEI.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/popmesh-CtGQBCHT.js">
+  <link rel="stylesheet" crossorigin href="./assets/popmesh-C8XX0lXt.css">
 </head>
 <body>
   <div id="stage"></div>
@@ -88,6 +89,27 @@
     </div>
   </div>
 
+  <!-- 初期画面：どちらのサービスを使うかを選ぶ -->
+  <section id="portal" aria-labelledby="portal-title">
+    <div class="portal-box">
+      <div class="kicker">TOKYO OPEN DATA × 3D // SERVICE SELECT</div>
+      <h2 id="portal-title">使うサービスを選んでください</h2>
+      <div class="portal-cards">
+        <button id="portal-route" class="portal-card">
+          <span class="pc-name">TOKYO SCHOOL ROUTE</span>
+          <span class="pc-desc">あなたの中学校と最寄り駅・通学路を、ゲーム風の 3D 映像で見る。自由カメラで動かせます。</span>
+          <span class="pc-go">このサービスを使う →</span>
+        </button>
+        <a id="portal-map" class="portal-card map" href="./map.html">
+          <span class="pc-name">TOKYO SCHOOL MAP</span>
+          <span class="pc-desc">東京の中学校を1校えらび、地形・人口・鉄道・乗降客数・学校の分布から「SF 作戦ブリーフィング」風の約85秒の映像を作る。</span>
+          <span class="pc-go">このサービスを使う →</span>
+        </a>
+      </div>
+      <p class="note">どちらも同じオープンデータ（PLATEAU・国土数値情報・国土地理院・e-Stat・OpenStreetMap）を使っています。</p>
+    </div>
+  </section>
+
   <section id="intro">
     <div class="intro-box">
       <div class="kicker">OPEN DATA × THREE.JS // SCHOOL ROUTE SYSTEM</div>
@@ -108,6 +130,7 @@
           <button type="submit">この中学校で生成</button>
         </form>
       </div>
+      <p class="note"><button type="button" id="intro-portal" class="linkish">← サービス選択にもどる</button></p>
       <p class="note">音が出ます。データは PLATEAU・OpenStreetMap・国土地理院からその場で読み込むため、最初の表示に数十秒かかることがあります。</p>
     </div>
   </section>
