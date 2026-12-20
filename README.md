@@ -1,11 +1,16 @@
-# TOKYO SCHOOL ROUTE
+# TOKYO SCHOOL ROUTE / TOKYO SCHOOL MAP
 
-あなたの学校と最寄り駅・通学路を、オープンデータから「ゲーム風」の3D映像にするブラウザアプリです（東京都内）。
+東京の中学校を、オープンデータから 3D 映像にする 2 つのブラウザアプリです（東京都内）。データとコードは共有し、サービスとしては別々に動きます。最初の画面（`index.html`）でどちらを使うか選びます。
+
+| サービス | ページ | 内容 |
+| --- | --- | --- |
+| **TOKYO SCHOOL ROUTE** | `index.html` | あなたの学校と最寄り駅・通学路を「ゲーム風」の 3D 映像にする。自由カメラで動かせる |
+| **TOKYO SCHOOL MAP** | `map.html` | 学校を1校えらぶと、関東の地形 → 人口 → 鉄道 → 学校の分布 → 乗降客数 → 街 → 地下 → 通学路 → 解析 → 区ごとの学校数までを、SF 作戦ブリーフィング風の約85秒の映像にする（下記） |
 
 **公開版：https://divecompass.github.io/tokyo-sector-briefing/**
 
-サービス名は `.env` の `VITE_SERVICE_NAME`（見出し・タブ名）、`VITE_SERVICE_SLUG`（書き出しファイル名）、`VITE_SERVICE_KICKER`（見出しの上の小さな行）で決めています。別のサービスを作るときは、この3つを変えます。
-仕様書「Tokyo Sci-Fi Briefing Web App 技術・演出リファレンス仕様書」の Phase 1〜5 を、Vite + TypeScript + three.js で実装しています。
+サービス名は `.env` で決めています。TOKYO SCHOOL ROUTE は `VITE_SERVICE_NAME`（見出し・タブ名）、`VITE_SERVICE_SLUG`（書き出しファイル名）、`VITE_SERVICE_KICKER`（見出しの上の小さな行）、TOKYO SCHOOL MAP は `VITE_MAP_NAME` / `VITE_MAP_SLUG` / `VITE_MAP_KICKER` です。
+TOKYO SCHOOL ROUTE は仕様書「Tokyo Sci-Fi Briefing Web App 技術・演出リファレンス仕様書」の Phase 1〜5 を、Vite + TypeScript + three.js で実装しています。
 
 ## 動かし方
 
@@ -57,6 +62,43 @@ npm run preview    # dist/ を http://localhost:4173 で確認
 - 一度読み込んだ場所はブラウザ内（IndexedDB）に保存し、次からは地図サービスに問い合わせずにすぐ表示します（最新6か所まで。中心が40m以内・同じ半径なら再利用）。
 - OpenStreetMap（道路・地下通路）が混雑して遅いときは、PLATEAU の建物が揃ってから45秒で見切って先に進みます。鉄道は国土数値情報なので影響しません。この場合は保存せず、次回もう一度取りにいきます。
 
+## TOKYO SCHOOL MAP（`map.html`）
+
+仕様書「Open-Data Driven SF Briefing Data Visualization Video Specification」をもとにした、オープンデータだけで描く作戦ブリーフィング風の映像です。動画生成 AI は使わず、時刻 t を渡すと 1 フレームが決まる決定的なコード（`src/map/film.ts` の `render(t)`）で全 2,550 フレーム（30fps・85秒）を描きます。HUD もキャンバスの中に描くので、ブラウザの「動画書き出し」と Remotion 書き出しで同じ絵になります。
+
+| 時間 | フェーズ（左上の表示） | 映すデータ |
+| --- | --- | --- |
+| 0〜3秒 | BOOT | 対象エリアの 3D と通学路、タイトル |
+| 3〜10秒 | AREA | 関東の等高線（国土地理院 標高タイルから生成した約80万本）。平野の 0〜120m を 40 フレームかけて点灯してから山へ（Recipe 01） |
+| 10〜24秒 | LAYERS | 人口メッシュの柱（e-Stat）→ 鉄道（N02）→ 中学校 815 校（P29）→ 駅別乗降客数の「熱の山」（S12・見立て）→ 対象の区 |
+| 24〜34秒 | VECTOR | 建物の出現（辺が先・黒い面が後、Recipe 03）、高さドット柱（3px・縦20m・80%、Recipe 02）、通学路 |
+| 34〜45秒 | SUB-SURFACE | 地下鉄・地下通路・地下街を深度テスト ON の 2 パス（遮蔽 + X-Ray）で表示（Recipe 04）。真横の断面図。深さは推定なので数値は出さない |
+| 45〜57秒 | SURFACE RUN | 駅の出口から学校の門まで低空追尾（RNG 190m・俯角12°）。見立ての群衆 14,000 点（ルートから 120m 以内、路上 2,600）。FUI → THERMAL → NIGHT のビジョン切替（カラーテーブルの差し替え） |
+| 57〜69秒 | TARGET | 解析ウィンドウ 15 枚（実際の 3D から撮った 3 アングル、Sobel エッジ、輝度ヒストグラム、パレット、建物高さ、人口レーダー、近い駅の乗降客数、通学路の標高断面、等高線、点群、人口の熱分布、学校の密度、ID） |
+| 69〜79秒 | EPILOGUE | 23 区の中学校数の比較（対象の区と最多の区） |
+| 79〜85秒 | SHUTDOWN | 計器 → 建物 → 地面の順に畳み、横線 → 丸い点 → 消灯（Recipe 11） |
+
+守っているルール（仕様書の Data Integrity・Visual Design）：
+
+- 上端中央の `■ SRC` に、そのカットで使っているデータの出典を出す。ページ側（終了画面）には日本語の正式な出典表記を出す
+- 時刻データの無い徒歩などは推測で埋めず、右上の時計は `JST --:--:--` のまま
+- HUD の数値（線分数・セル数・棟数・点数など）はすべてプログラムの実測値。等高線の線分数はスキャンの進み具合に合わせて実際に点灯した本数
+- 群衆の点と乗降客数の熱の山は「SIM（見立て）」と明記。地下鉄の深さは路線ごとの推定値なので数値を出さない（縦は ×2 強調と表示）
+- 強調色は橙 `#FF7A26` の 1 色だけで、1 画面 4 か所まで（`hud.ts` の `accent()` が数え、5 か所目からは白で描く）
+- 文字は英大文字・等幅。説明の板は置かず、文字の背後の地図だけを暗く落とす。地名・学校名などの固有名詞だけ日本語を小さく添える
+- 粒ノイズは 3 フレームに 1 回、走査線は 4 フレームで 1px だけ動かす（動画圧縮で細い線が崩れないように、Recipe 10）
+
+デモの学校は渋谷区立鉢山中学校（同梱の渋谷エリアのデータで、すぐ表示できます）。それ以外の学校は、TOKYO SCHOOL ROUTE と同じ仕組みで建物・道路をその場で読み込み、ブラウザに保存します。共有リンクは `map.html?school=学校名`。
+
+同梱データの作り方：
+
+```bash
+python3 scripts/build-contours.py public/static/contours-kanto.json            # 国土地理院 標高タイル（z9）→ 等高線
+python3 scripts/build-ridership.py S12-24_NumberOfPassengers.geojson public/static/ridership-s12-tokyo.json  # 国土数値情報 S12
+```
+
+Remotion で書き出すときは、`remotion/` で `npm run audio:map` のあと `npm run render:map`（`SchoolMap` コンポジション。学校は `--props '{"school":"学校名"}'` で指定）。
+
 ## データと出典
 
 | データ | 取得方法 | 出典表記（画面右下・動画に常時表示） |
@@ -68,6 +110,8 @@ npm run preview    # dist/ を http://localhost:4173 で確認
 | 道路・地下通路・水域 | OpenStreetMap（Overpass API） | © OpenStreetMap contributors |
 | 標高 | 国土地理院 標高タイル（dem5a_png / dem_png） | 出典：国土地理院（標高タイルを加工して作成） |
 | 地名検索 | OSM Nominatim → 国土地理院 住所検索 | — |
+| 等高線（SCHOOL MAP） | 国土地理院 標高タイル（dem_png, z9）から関東の等高線を生成して同梱 | 出典：国土地理院（標高タイルを加工して作成） |
+| 駅別乗降客数（SCHOOL MAP） | 国土数値情報（駅別乗降客数データ S12、令和6年度版の2023年値）の東京周辺 961 駅を同梱 | 出典：国土数値情報（駅別乗降客数データ）（国土交通省）を加工して作成 |
 
 出典表記は、実際にそのエリアで使ったデータだけを表示します（PLATEAU が読めずに OSM の建物で代用したときは OSM の表記に変わる、など）。
 
@@ -114,9 +158,12 @@ src/cache.ts     取得済みエリアの保存（IndexedDB）
 src/loading.ts   読み込み中の進み具合パネル
 src/hud.ts       四隅HUD・消去不可クレジット・動画用HUD描画
 src/recorder.ts  MediaRecorder による動画書き出し
-src/main.ts      全体の制御・UI・書き出しモード
+src/main.ts      TOKYO SCHOOL ROUTE の制御・UI・書き出しモード（最初のサービス選択もここ）
+src/map/         TOKYO SCHOOL MAP（timeline=9フェーズの時刻表, datasets=広域データ, scene=ジオメトリと素材,
+                 film=render(t)・カメラ・解析ウィンドウ, hud=計器の描画, post=ビジョン/粒ノイズ/CRT, audio=音, main=ページ）
+map.html         TOKYO SCHOOL MAP のページ
 public/data/     デモ5エリアの同梱データ（OSM・標高の JSON、PLATEAU は base64 の .plateau.json / .mall.json）
-public/static/   国土数値情報（鉄道）・e-Stat（人口）の東京都分
+public/static/   国土数値情報（鉄道・学校・駅別乗降客数）・e-Stat（人口）・国土地理院（関東の等高線）
 remotion/        Remotion 書き出しプロジェクト
 ```
 

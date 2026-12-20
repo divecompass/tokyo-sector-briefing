@@ -10,7 +10,11 @@ const defaults: BriefingProps = {
   audio: 'briefing.wav',
 };
 
+// TOKYO SCHOOL MAP（map.html）。音声は npm run audio:map で public/school-map.wav を作る
+const mapDefaults: BriefingProps = { appUrl: 'http://localhost:4173/', playlist: 'demo', page: 'map.html', school: '', audio: 'school-map.wav' };
+
 export const Root: React.FC = () => (
+  <>
   <Composition
     id="Briefing"
     component={Briefing}
@@ -30,4 +34,22 @@ export const Root: React.FC = () => (
       return { durationInFrames: Math.round((durationSec(props) + 2) * FPS), props: { ...props, audio } };
     }}
   />
+  <Composition
+    id="SchoolMap"
+    component={Briefing}
+    width={1920}
+    height={1080}
+    fps={FPS}
+    durationInFrames={Math.round(durationSec(mapDefaults) * FPS)}
+    defaultProps={mapDefaults}
+    calculateMetadata={async ({ props }) => {
+      let audio = props.audio;
+      if (audio) {
+        const ok = await fetch(staticFile(audio), { method: 'HEAD' }).then((r) => r.ok).catch(() => false);
+        if (!ok) audio = '';
+      }
+      return { durationInFrames: Math.round(durationSec(props) * FPS), props: { ...props, audio } };
+    }}
+  />
+  </>
 );
