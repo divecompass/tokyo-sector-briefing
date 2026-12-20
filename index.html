@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-Dh_tAkdG.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CFqVsVVl.css">
+  <script type="module" crossorigin src="./assets/index-BECEDzNA.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DeakVv2Q.css">
 </head>
 <body>
   <div id="stage"></div>
@@ -22,8 +22,8 @@
     <aside id="panel" aria-label="検索と情報">
       <form id="search" autocomplete="off">
         <div class="route-stack">
-          <div class="rs-row"><span class="rs-icon origin" aria-hidden="true"></span><output id="q-station" class="station-auto" aria-label="最寄り駅（自動）"><span class="st-text">最寄り駅（学校を選ぶと自動で決まります）</span></output></div>
-          <div class="rs-dots" aria-hidden="true"></div>
+          <div class="rs-row st-only" hidden><span class="rs-icon origin" aria-hidden="true"></span><output id="q-station" class="station-auto" aria-label="最寄り駅（自動）"><span class="st-text">最寄り駅（学校を選ぶと自動で決まります）</span></output></div>
+          <div class="rs-dots st-only" aria-hidden="true" hidden></div>
           <div class="rs-row"><span class="rs-icon dest" aria-hidden="true"></span>
             <div class="combo">
               <input id="q" name="school" type="text" placeholder="中学校名（例：〇〇中学校）" aria-label="あなたの中学校名" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-list" />
@@ -97,8 +97,6 @@
         <form id="intro-search">
           <label class="field" for="intro-q"><span>あなたの中学校名 <small>（入力すると候補が出ます）</small></span></label>
           <div class="route-stack">
-            <div class="rs-row"><span class="rs-icon origin" aria-hidden="true"></span><output id="intro-station" class="station-auto">最寄り駅（学校を選ぶと自動で決まります）</output></div>
-            <div class="rs-dots" aria-hidden="true"></div>
             <div class="rs-row"><span class="rs-icon dest" aria-hidden="true"></span>
               <div class="combo">
                 <input id="intro-q" type="text" placeholder="例：〇〇中学校" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="intro-list" />
