@@ -264,6 +264,8 @@ export class Film {
       const c = R.clone().lerp(Sc, lock * 0.7);
       return { c, rng: lerp(lerp(230, 300, k), 360, lock), tilt: lerp(lerp(22, 30, k), 32, lock), hdg: hd - 35 * (1 - k) };
     }
+    // 「Found it.」：目標の学校のまわりをゆっくり回る（その上に紹介の窓を重ねる）
+    if (t < 94) return { c: Sc, rng: lerp(560, 400, ss(88, 94, t)), tilt: 30, hdg: 60 + (t - 88) * 7 };
     if (t < 100) return { c: Sc, rng: 1200, tilt: 30, hdg: 80 };
     if (t < 108) {
       const k = ss(100, 105, t);
@@ -369,7 +371,7 @@ export class Film {
     u.uRailRibbonA.value = t >= 65 && t < 88.4 ? lerp(1, 0.12, ss(65, 67, t)) : 1;
     u.uRouteFar.value = (t >= 36 && t < 46.5) || (t >= 66 && t < 88.4) ? 1400 : 1e7;
     u.uTerrA.value = win(t, 31, 88.4, 1.5) * (t >= 46 && t < 66.4 ? 1 : 0.45) + (end ? 1 - ss(111, 112, t) : 0);
-    u.uMarkA.value = boot ? 1 - ss(2.8, 3.1, t) : t >= 60 && t < 88.4 ? 1 : end ? 1 - ss(111, 112, t) : 0;
+    u.uMarkA.value = boot ? 1 - ss(2.8, 3.1, t) : t >= 60 && t < 94 ? 1 : end ? 1 - ss(111, 112, t) : 0;
     u.uRunnerA.value = t >= 31 && t < 87.4 ? 1 - ss(86.6, 87.4, t) : 0;
     this.b.runner.position.copy(runner.p).add(new THREE.Vector3(0, 0.6, 0));
     u.uCrowdA.value = win(t, 36.5, 46.5, 0.8) + win(t, 75.6, 88.4, 0.6);
@@ -391,7 +393,7 @@ export class Film {
       road: (end ? 0.6 : ss(34, 36, t)) * fadeEnd, dots: win(t, 35, 41, 1), sub: win(t, 45.5, 66.4, 1) * 0.7,
     });
     this.area(this.ao, {
-      on: boot || (t >= 60 && t < 88.4) || end, center: this.shibuya, r: aoR,
+      on: boot || (t >= 60 && t < 94) || end, center: this.shibuya, r: aoR,
       edge: boot || end ? 1 : ss(60.5, 64.5, t), face: boot || end ? 1 : ss(61.7, 65.7, t), a: boot ? 0.8 * (1 - ss(2.8, 3.1, t)) : fadeEnd,
       road: boot ? 0.6 * (1 - ss(2.8, 3.1, t)) : end ? 0.6 * fadeEnd : ss(62, 64, t), sub: win(t, 60, 88.4, 1) * (t > 76 ? 0.5 : t < 66 ? 0.4 : 0.8),
       mall: win(t, 62, 88.4, 1) * (t > 76 ? 0.5 : t < 66 ? lerp(0.35, 1, ss(64.5, 66.5, t)) : 1),
@@ -436,7 +438,7 @@ export class Film {
     let gl = 0;
     for (const c of [3, 21, 31, 37, 46, 52, 66, 76, 88, 100, 80.5, 83, 85.5]) gl = Math.max(gl, 1 - Math.abs(t - c) / 0.22);
     fu.uGlitch.value = clamp01(gl);
-    const dashOn = t >= 88.4 && t < 100;
+    const dashOn = t >= 94 && t < 100;
     fu.uSceneA.value = dashOn ? 0 : 1;
     fu.uHudA.value = 1;
     const hf = this.hudFrame(t, frame, cam, vname);
@@ -604,9 +606,15 @@ export class Film {
         break;
       }
       case 'punch':
-        src = ['■ SRC ALL LAYERS ABOVE — ANALYSIS COMPUTED IN-BROWSER'];
-        tel = ['WINDOWS 15', 'VIEWS 3'];
-        rxl = [[88, 'TARGET ANALYSIS // 15 WINDOWS // ALL VALUES FROM OPEN DATA']];
+        if (t < 94) {
+          src = [`■ SRC MLIT KSJ P29 SCHOOL DATA (FY2023) // ${plateau} — PROCESSED`];
+          tel = ['TGT LOCK', `WALK ${fmtInt(walk2)} M`, `JOURNEY ${km(J.total)} KM`];
+          rxl = [[88.3, `OBJECTIVE // ${S.schoolEn}`]];
+        } else {
+          src = ['■ SRC ALL LAYERS ABOVE — ANALYSIS COMPUTED IN-BROWSER'];
+          tel = ['WINDOWS 15', 'VIEWS 3'];
+          rxl = [[94, 'TARGET ANALYSIS // 15 WINDOWS // ALL VALUES FROM OPEN DATA']];
+        }
         break;
       case 'epi': {
         const top = b.wards[b.topWardIdx], mine = b.wards[b.wardIdx];
@@ -634,7 +642,7 @@ export class Film {
     let lockSet = false;
     const waypoints: Waypoint[] = J.stops.map((st) => {
       let status: Waypoint['status'] = '----';
-      if (t >= 88.4) status = 'CLEAR';
+      if (t >= 88.4) status = st.role === 'target' && t < 94 ? 'LOCK' : 'CLEAR';
       else if (going) {
         if (s >= st.s - 1) status = 'CLEAR';
         else if (!lockSet) { status = 'LOCK'; lockSet = true; }
@@ -647,13 +655,21 @@ export class Film {
     const under = leg.mode !== 'sea' && leg.mode !== 'walk' && t >= 46 && t < 76 && J.ground(R.x, R.z) - R.y > 2;
     const depth = J.ground(R.x, R.z) - R.y;
     return {
-      t, frame, phase: this.phaseName(ph.key, ph.name), op, vision,
+      t, frame, phase: ph.key === 'punch' && t < 94 ? 'OBJECTIVE' : this.phaseName(ph.key, ph.name), op, vision,
       src, tel, rx, rxT, labels, sub,
       scale: under ? { kind: 'DEPTH', value: Math.max(0, depth), max: 100, note: `×${DEPTH_X} EST` } : { kind: 'ALT', value: camH, max: camH > 5000 ? 120000 : 3000, note: camH > 5000 ? '0–120 KM' : '0–3 KM' },
       waypoints, cam: { rng: cam.rng, tilt: cam.tilt, hdg: cam.hdg },
       title: t < 3.2 ? { a: Math.min(ss(0.2, 0.8, t), 1 - ss(2.6, 3.0, t)), lines: [document.title.split('—')[0].trim() || 'TOKYO SCHOOL MAP', tgt, 'OPEN DATA ONLY // ALL FRAMES RENDERED BY CODE'], jp: `${S.school} ／ ${S.sectorJa}` } : undefined,
       fold: t < 108.5 ? 1 : 1 - ss(108.5, 109.3, t),
-      dash: ph.key === 'punch' && this.dash ? this.dash : undefined, dashT: t - 88,
+      dash: ph.key === 'punch' && t >= 94 && this.dash ? this.dash : undefined, dashT: t - 94,
+      objective: ph.key === 'punch' && t < 94 && this.dash ? {
+        t: t - 88.4, a: ss(88.4, 88.9, t) * (1 - ss(93.6, 94, t)), name: S.school, en: S.demo ? S.schoolEn : undefined, views: this.dash.views,
+        lock: ['TGT LOCK', S.school, `${wardEn(T.school.ward)} // ${T.school.ward}`, T.school.kind, 'ROUTE COMPLETE'],
+        card: [
+          ['ADDRESS', T.school.address], ['NEAREST', `${LZ.to.n}駅から歩いて ${fmtInt(Math.round(walk2 / 10) * 10)}m`],
+          ['JOURNEY', `${S.entry.ja}から ${km(J.total)}km`], ['SOURCE', '国土数値情報 学校データ（P29）／ 3D は PLATEAU・地理院'],
+        ],
+      } : undefined,
       chart: ph.key === 'epi' ? this.chart(t) : undefined,
       sceneAccents: this.u.uRouteA.value > 0.05 && !(t >= 88.4 && t < 100) ? 1 : 0,
     } as HudFrame;
@@ -704,9 +720,10 @@ export class Film {
       ...railRows,
       [66.2, 75.8, hasMall ? `${LZ.to.n}駅。地下の階を上がって、地上へ。` : `${LZ.to.n}駅。${LZ.subway ? 'ホームから地上へ上がるわ。' : '改札を出て、地上へ。'}`],
       [76.2, 80.3, '後は走るわ。人だらけね。避けながら行くわ。'],
-      [80.5, 84.8, '熱を避けて、暗がりを抜ける。'],
+      [80.5, 82.9, 'Crowd everywhere.'],
+      [83.0, 84.8, 'Weaving through.'],
       [85.0, 88.1, `目標まで、あと${r10(v.rem)}m。`],
-      [88.3, 93.8, `見つけた。${S.school}。`],
+      [88.3, 93.8, `Found it. ${S.school}.`],
       [94, 99.8, '解析の窓は15枚。数字はすべてオープンデータから。'],
       [100.3, 107.9, mine && top ? `${mine.name}の中学校は${mine.count}校。一番多いのは${top.name}の${top.count}校。` : '23区の中学校の数を比べるわ。'],
       [108.2, 112.4, '以上。いってらっしゃい。'],

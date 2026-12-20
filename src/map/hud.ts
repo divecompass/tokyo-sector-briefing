@@ -24,6 +24,8 @@ export interface HudFrame {
   fold: number; // 1=全部表示 0=計器を畳み終えた
   sceneAccents?: number; // 3D 側で使っている強調色の数（通学路など）
   dash?: Dash; dashT?: number;
+  /** 「Found it.」の紹介場面（目標の学校：大きな名前・SPECTRAL ID の窓・TGT LOCK の行） */
+  objective?: { t: number; a: number; name: string; en?: string; views: HTMLCanvasElement[]; lock: string[]; card: [string, string][] };
   /** 画面左のパネルに計器の文字を出すとき（地図の上には目印と字幕だけ描く） */
   panel?: boolean;
   chart?: { a: number; rows: { name: string; jp: string; v: number; target?: boolean; top?: boolean }[]; title: string };
@@ -86,6 +88,7 @@ export function drawHud(g: CanvasRenderingContext2D, f: HudFrame) {
   accentUsed = f.sceneAccents ?? 0;
   g.clearRect(0, 0, W, H);
   if (f.dash) drawDash(g, f.dash, f.dashT ?? 0, f);
+  if (f.objective && f.objective.a > 0) drawObjective(g, f.objective, f.frame);
   const A = f.fold;
   // ---- 地図上のラベル ----
   if (!f.dash)
@@ -389,4 +392,69 @@ export function thermalColor(v: number) {
   const x = Math.min(1, Math.max(0, v)) * 3, i = Math.min(2, Math.floor(x)), f = x - i;
   const c = st[i].map((a, k) => Math.round(a + (st[i + 1][k] - a) * f));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+/** 目標の紹介：YouTube のリファレンス（OBJECTIVE ＋ 名前 ＋ SPECTRAL ID の窓 ＋ TGT LOCK）と同じ組み方。中身はすべてオープンデータの実際の 3D とデータ */
+function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['objective']>, frame: number) {
+  const a = o.a, t = o.t;
+  // 背景の 3D を暗く落とす
+  g.globalAlpha = 0.55 * a; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+  // 中央：O B J E C T I V E と学校名（字間を広げて 1 文字ずつ出す）
+  const spaced = (s: string, x: number, y: number, size: number, font: string, color: string, gap: number, n: number) => {
+    g.font = `${font === 'jp' ? '700 ' : ''}${size}px ${font === 'jp' ? JP : FONT}`;
+    const chars = [...s];
+    const ws = chars.map((c) => g.measureText(c).width);
+    const total = ws.reduce((p, w) => p + w, 0) + gap * (chars.length - 1);
+    let xx = x - total / 2;
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = color;
+    chars.forEach((c, i) => { if (i < n) { g.globalAlpha = a; g.fillText(c, xx, y); } xx += ws[i] + gap; });
+    g.globalAlpha = 1;
+    return total;
+  };
+  const cx = W / 2 + 120;
+  spaced('OBJECTIVE', cx, 410, 40, 'mono', accent(), 26, Math.floor(t * 14));
+  const nn = [...o.name].length;
+  const size = nn > 12 ? 48 : 60;
+  shade(g, cx, 470, 1000, 140, 0.6 * a);
+  spaced(o.name, cx, 490, size, 'jp', '#f4f7fa', nn > 12 ? 10 : 18, Math.floor(Math.max(0, t - 0.5) * 12));
+  if (o.en) spaced(o.en, cx, 540, 20, 'mono', PALETTE.pale, 10, Math.floor(Math.max(0, t - 1.2) * 30));
+  // 左：SPECTRAL ID の窓（実際の 3D から撮った 3 アングルを順に映す）
+  const x = 70, y = 250, w = 580, h = 380;
+  const k = Math.min(o.views.length - 1, Math.floor(t / 1.8) % Math.max(1, o.views.length));
+  const open = Math.min(1, Math.max(0, (t - 0.2) * 3));
+  g.save();
+  g.beginPath(); g.rect(x, y + (h * (1 - open)) / 2, w, h * open); g.clip();
+  g.globalAlpha = a; g.fillStyle = '#05080c'; g.fillRect(x, y, w, h);
+  img(g, o.views[k], x, y, w, h);
+  // 走査線と、上から下へ動く読み取りの線
+  g.globalAlpha = 0.18 * a; g.fillStyle = '#000';
+  for (let yy = y + ((frame >> 1) % 4); yy < y + h; yy += 4) g.fillRect(x, yy, w, 1);
+  const sy = y + ((t * 160) % h);
+  g.globalAlpha = 0.5 * a; g.fillStyle = PALETTE.line; g.fillRect(x, sy, w, 1.5);
+  g.restore();
+  g.globalAlpha = a; g.strokeStyle = PALETTE.line; g.lineWidth = 1.5; g.strokeRect(x, y, w, h);
+  // 寄っていく四角（ロック）
+  const lk = Math.min(1, Math.max(0, (t - 0.8) / 1.2));
+  const bw = w * (0.9 - 0.45 * lk), bh = h * (0.9 - 0.45 * lk);
+  g.strokeStyle = accent(); g.lineWidth = 2;
+  g.strokeRect(x + w / 2 - bw / 2 + 40 * lk, y + h / 2 - bh / 2 - 20 * lk, bw, bh);
+  g.globalAlpha = 1;
+  text(g, 'SPECTRAL ID', x + 10, y + 22, 15, PALETTE.line, 'left', a);
+  text(g, `VIEW 0${k + 1} // ${['TOP', 'OBLIQUE', 'CLOSE'][k] ?? ''}`, x + w - 10, y + 22, 13, PALETTE.pale, 'right', a);
+  // 窓の下：データの行
+  o.card.forEach(([kk, v], i) => {
+    const yy = y + h + 34 + i * 26;
+    const on = Math.min(1, Math.max(0, (t - 1 - i * 0.25) * 4)) * a;
+    text(g, kk, x, yy, 14, PALETTE.dim, 'left', on);
+    jp(g, v, x + 120, yy, 16, PALETTE.line, 'left', on);
+  });
+  // 右：TGT LOCK
+  const rx = W - 120;
+  shade(g, rx - 160, 390, 420, 200, 0.5 * a);
+  o.lock.forEach((s2, i) => {
+    const on = Math.min(1, Math.max(0, (t - 0.6 - i * 0.3) * 4)) * a;
+    if (i === 0) text(g, s2, rx, 330, 20, accent(), 'right', on);
+    else if (/[^\x00-\x7f]/.test(s2)) jp(g, s2, rx, 330 + i * 30, 18, PALETTE.line, 'right', on);
+    else text(g, s2, rx, 330 + i * 30, 18, PALETTE.line, 'right', on);
+  });
 }

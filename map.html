@@ -18,17 +18,17 @@
     </header>
     <form id="map-form" autocomplete="off">
       <div class="mp-field">
-        <span class="mp-icon school" aria-hidden="true"></span>
-        <div class="combo">
-          <input id="q-school" type="text" placeholder="あなたの中学校名（入力すると候補が出ます）" aria-label="あなたの中学校名" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-school-list" />
-          <ul id="q-school-list" class="suggest" role="listbox" hidden></ul>
-        </div>
-      </div>
-      <div class="mp-field">
         <span class="mp-icon origin" aria-hidden="true"></span>
         <div class="combo">
           <input id="q-from" type="text" placeholder="あなたの出発駅（入力すると候補が出ます）" aria-label="あなたの出発駅" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-from-list" />
           <ul id="q-from-list" class="suggest" role="listbox" hidden></ul>
+        </div>
+      </div>
+      <div class="mp-field">
+        <span class="mp-icon school" aria-hidden="true"></span>
+        <div class="combo">
+          <input id="q-school" type="text" placeholder="あなたの中学校名（入力すると候補が出ます）" aria-label="あなたの中学校名" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-school-list" />
+          <ul id="q-school-list" class="suggest" role="listbox" hidden></ul>
         </div>
       </div>
       <p class="mp-hint">出発駅が空欄のときは、竹芝（東京湾から上陸）から向かいます。</p>
@@ -73,7 +73,7 @@
 
   <main id="screen">
     <canvas id="film" width="1920" height="1080" aria-label="ブリーフィング映像"></canvas>
-    <div id="hint">左上の検索で中学校と出発駅を選ぶと、そこまでの道のりの映像を作ります。<br />「先行デモ」は竹芝から青山学院中等部まで（約113秒・音が出ます）。</div>
+    <div id="hint">左上の検索で出発駅と中学校を選ぶと、そこまでの道のりの映像を作ります。<br />「先行デモ」は竹芝から青山学院中等部まで（約113秒・音が出ます）。</div>
   </main>
 
   <script type="module" src="/src/map/main.ts"></script>
