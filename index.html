@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-DfaYeI8W.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-7hZN6fFD.css">
+  <script type="module" crossorigin src="./assets/index-BDmkiB-c.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CgMSxEG5.css">
 </head>
 <body>
   <div id="stage"></div>
@@ -18,31 +18,62 @@
   <div id="flash"></div>
 
   <div id="hud">
-    <div class="corner tl">
-      <div id="hud-target" hidden>
+    <!-- Google マップのように、左に「検索 → TARGET LOCK → その他の情報」をまとめたパネル -->
+    <aside id="panel" aria-label="検索と情報">
+      <form id="search" autocomplete="off">
+        <div class="route-stack">
+          <div class="rs-row"><span class="rs-icon origin" aria-hidden="true"></span><output id="q-station" class="station-auto" aria-label="最寄り駅（自動）"><span class="st-text">最寄り駅（学校を選ぶと自動で決まります）</span></output></div>
+          <div class="rs-dots" aria-hidden="true"></div>
+          <div class="rs-row"><span class="rs-icon dest" aria-hidden="true"></span>
+            <div class="combo">
+              <input id="q" name="school" type="text" placeholder="中学校名（例：〇〇中学校）" aria-label="あなたの中学校名" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-list" />
+              <ul id="q-list" class="suggest" role="listbox" hidden></ul>
+            </div>
+            <button type="submit" id="go">生成</button>
+          </div>
+        </div>
+      </form>
+      <div id="msg" role="status" aria-live="polite"></div>
+      <div id="loadpanel" hidden aria-live="polite"></div>
+
+      <section id="hud-target" hidden aria-live="polite">
         <div class="tgt-kicker"><span id="tgt-kicker">TARGET LOCK</span><span id="tgt-shot"></span></div>
         <div class="tgt-name"><span id="tgt-en"></span><span id="tgt-ja"></span></div>
         <div id="tgt-sub" hidden></div>
-      </div>
-      <pre id="hud-tl"></pre>
-    </div>
-    <div class="corner tr"><pre id="hud-tr"></pre></div>
+      </section>
 
-    <div class="corner bl">
-      <pre id="log"></pre>
-      <div id="layers" role="group" aria-label="レイヤー表示">
-        <button data-layer="buildings" class="on" aria-pressed="true">建物</button>
-        <button data-layer="rail" class="on" aria-pressed="true">鉄道</button>
-        <button data-layer="underground" class="on" aria-pressed="true">地下通路</button>
-        <button data-layer="pop" aria-pressed="false">人口</button>
-        <button data-layer="scan" class="on" aria-pressed="true">スキャン波</button>
-        <button data-layer="audio" class="on" aria-pressed="true">音声</button>
-      </div>
+      <section class="p-sec"><h3>STATUS</h3><pre id="hud-tl"></pre></section>
+      <section class="p-sec"><h3>POSITION</h3><pre id="hud-tr"></pre><pre id="hud-br-text"></pre></section>
+      <section class="p-sec"><h3>LAYERS</h3>
+        <div id="layers" role="group" aria-label="レイヤー表示">
+          <button data-layer="buildings" class="on" aria-pressed="true">建物</button>
+          <button data-layer="rail" class="on" aria-pressed="true">鉄道</button>
+          <button data-layer="underground" class="on" aria-pressed="true">地下通路</button>
+          <button data-layer="pop" aria-pressed="false">人口</button>
+          <button data-layer="scan" class="on" aria-pressed="true">スキャン波</button>
+          <button data-layer="audio" class="on" aria-pressed="true">音声</button>
+        </div>
+      </section>
+      <section class="p-sec p-log"><h3>LOG</h3><pre id="log"></pre></section>
+    </aside>
+
+    <!-- 地図の上の操作ボタン（Google マップのカテゴリボタンの位置） -->
+    <div id="controls">
+      <button id="btn-demo" title="東京モデルケース：新宿→歌舞伎町→銀座→浅草→渋谷">先行デモ</button>
+      <button id="btn-play">▶ 再生</button>
+      <button id="btn-free" aria-pressed="false">自由カメラ</button>
+      <button id="btn-share">共有リンク</button>
+      <button id="btn-rec">● 動画書き出し</button>
+      <select id="quality" aria-label="画質（スマホ・低スペック PC は中か低がおすすめ）" title="画質（自動は重いと一段ずつ下げます）">
+        <option value="auto">画質：自動</option>
+        <option value="high">画質：高</option>
+        <option value="medium">画質：中</option>
+        <option value="low">画質：低</option>
+      </select>
     </div>
 
     <div class="corner br" id="hud-br">
       <div class="br-row">
-        <pre id="hud-br-text"></pre>
         <div id="alt"><div id="alt-fill"></div></div>
         <div id="compass"><span>N</span><div id="compass-needle"></div></div>
       </div>
@@ -53,32 +84,6 @@
     <div id="lock">
       <i class="c c1"></i><i class="c c2"></i><i class="c c3"></i><i class="c c4"></i>
       <div class="lock-text"><div id="lock-label"></div><div id="lock-sub"></div></div>
-    </div>
-
-    <div id="topbar">
-      <form id="search" autocomplete="off">
-        <div class="combo">
-          <input id="q" name="school" type="text" placeholder="中学校名（例：〇〇中学校）" aria-label="あなたの中学校名" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-list" />
-          <ul id="q-list" class="suggest" role="listbox" hidden></ul>
-        </div>
-        <output id="q-station" class="station-auto" aria-label="最寄り駅（自動）"><span class="rs-icon origin" aria-hidden="true"></span><span class="st-text">最寄り駅：自動</span></output>
-        <button type="submit" id="go">生成</button>
-      </form>
-      <div id="controls">
-        <button id="btn-demo" title="東京モデルケース：新宿→歌舞伎町→銀座→浅草→渋谷">先行デモ</button>
-        <button id="btn-play">▶ 再生</button>
-        <button id="btn-free" aria-pressed="false">自由カメラ</button>
-        <button id="btn-share">共有リンク</button>
-        <button id="btn-rec">● 動画書き出し</button>
-        <select id="quality" aria-label="画質（スマホ・低スペック PC は中か低がおすすめ）" title="画質（自動は重いと一段ずつ下げます）">
-          <option value="auto">画質：自動</option>
-          <option value="high">画質：高</option>
-          <option value="medium">画質：中</option>
-          <option value="low">画質：低</option>
-        </select>
-      </div>
-      <div id="msg" role="status" aria-live="polite"></div>
-      <div id="loadpanel" hidden aria-live="polite"></div>
     </div>
   </div>
 
