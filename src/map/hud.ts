@@ -17,7 +17,8 @@ export interface HudFrame {
   scale: { kind: 'ALT' | 'DEPTH'; value: number; max: number; note: string };
   waypoints: Waypoint[];
   cam: { rng: number; tilt: number; hdg: number };
-  rx: string; rxT: number; // 字幕と表示開始からの秒
+  rx: string; rxT: number; // 通信ログ（英語）と表示開始からの秒
+  sub?: { text: string; t: number; a?: number }; // 日本語字幕（ナレーション）と表示開始からの秒・濃さ（計器を畳んだあとも出せる）
   labels: Label[];
   title?: { a: number; lines: string[]; jp?: string };
   fold: number; // 1=全部表示 0=計器を畳み終えた
@@ -120,12 +121,13 @@ export function drawHud(g: CanvasRenderingContext2D, f: HudFrame) {
     f.title.lines.slice(1).forEach((s, i) => text(g, s, W / 2, H / 2 + 52 + i * 30, 20, i === 0 ? PALETTE.pale : PALETTE.dim, 'center', a));
   }
 
-  if (A <= 0) return;
+  if (A <= 0) { drawSub(g, f); return; }
   const M = 44;
   if (f.dash) {
     // 解析画面：四隅の計器は畳み、出典と字幕だけ残す
     f.src.forEach((s, i) => text(g, s, W / 2, M + 10 + i * 22, 15, PALETTE.dim, 'center', A));
-    if (f.rx) text(g, `■ RX  ${f.rx.slice(0, Math.floor(f.rxT * 48))}`, W / 2, H - M - 8, 20, PALETTE.line, 'center', A);
+    const subH = drawSub(g, f);
+    if (f.rx) text(g, `■ RX  ${f.rx.slice(0, Math.floor(f.rxT * 48))}`, W / 2, H - M - 8 - subH, 17, PALETTE.pale, 'center', A);
     return;
   }
   // ---- 左上：フェーズ・作戦コード・ビジョン ----
@@ -165,7 +167,7 @@ export function drawHud(g: CanvasRenderingContext2D, f: HudFrame) {
 
   // ---- 左下：ウェイポイント ----
   {
-    const y0 = H - M - f.waypoints.length * 24 - 8;
+    const y0 = H - M - f.waypoints.length * 24 - 60; // 下の日本語字幕とぶつからないように上げる
     shade(g, M + 200, y0 + f.waypoints.length * 12, 460, f.waypoints.length * 24 + 60, 0.5 * A);
     text(g, 'WAYPOINTS', M, y0 - 12, 15, PALETTE.pale, 'left', A);
     f.waypoints.forEach((w, i) => {
@@ -185,18 +187,41 @@ export function drawHud(g: CanvasRenderingContext2D, f: HudFrame) {
   text(g, `TILT ${pad2(f.cam.tilt)}°`, W - M, H - M - 32, 17, PALETTE.line, 'right', A);
   text(g, `HDG ${String(Math.round(((f.cam.hdg % 360) + 360) % 360)).padStart(3, '0')}°`, W - M, H - M - 8, 17, PALETTE.line, 'right', A);
 
-  // ---- 下部中央：通信ログ風字幕（打ち出し） ----
+  // ---- 下部中央：日本語字幕（ナレーション）。打ち出さずにふわっと出す ----
+  const subH = drawSub(g, f);
+  // ---- その上：通信ログ（英語・打ち出し） ----
   if (f.rx) {
     const n = Math.min(f.rx.length, Math.floor(f.rxT * 48));
     const s = `■ RX  ${f.rx.slice(0, n)}${n < f.rx.length && f.frame % 8 < 4 ? '_' : ''}`;
     g.font = `20px ${FONT}`;
     const w = g.measureText(`■ RX  ${f.rx}`).width;
-    shade(g, W / 2, H - M - 14, w + 80, 50, 0.65 * A);
-    text(g, s, W / 2 - w / 2, H - M - 8, 20, PALETTE.line, 'left', A);
+    const y = H - M - 8 - subH;
+    shade(g, W / 2, y - 6, w + 80, 46, 0.6 * A);
+    text(g, s, W / 2 - w / 2, y, subH ? 17 : 20, subH ? PALETTE.pale : PALETTE.line, 'left', A);
   }
 
   // ---- エピローグのグラフ ----
   if (f.chart && f.chart.a > 0) drawChart(g, f.chart);
+}
+
+/** 日本語字幕（下部中央）。描いた高さ（RX 行をその上に置くため）を返す */
+function drawSub(g: CanvasRenderingContext2D, f: HudFrame) {
+  if (!f.sub || !f.sub.text) return 0;
+  const a = Math.min(1, f.sub.t / 0.25) * (f.sub.a ?? 1);
+  if (a <= 0) return 0;
+  const size = 34, y = H - 58;
+  g.font = `700 ${size}px ${JP}`;
+  const w = g.measureText(f.sub.text).width;
+  shade(g, W / 2, y - 12, w + 160, 70, 0.8 * a);
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.globalAlpha = a;
+  g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,0.85)';
+  g.strokeText(f.sub.text, W / 2, y);
+  g.fillStyle = '#f4f7fa';
+  g.fillText(f.sub.text, W / 2, y);
+  g.globalAlpha = 1;
+  return 52;
 }
 
 function drawChart(g: CanvasRenderingContext2D, c: NonNullable<HudFrame['chart']>) {

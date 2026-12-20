@@ -6,6 +6,7 @@ import type { LocalFrame } from '../geo';
 import { planRoute } from '../route';
 import { buildWalkPath } from '../city';
 import type { loadN02 } from '../rail';
+import type { WalkNet } from './datasets';
 
 export const DEPTH_X = 2; // 地下の縦強調（DEPTH ×2）
 
@@ -26,8 +27,13 @@ export const SCENARIO = {
 export type LegMode = 'sea' | 'walk' | 'down' | 'rail' | 'up' | 'mall';
 export interface Leg { mode: LegMode; pts: THREE.Vector3[]; cum: number[]; len: number; s0: number; name: string; line?: string }
 export interface Stop { name: string; ja: string; p: THREE.Vector3; s: number; depth?: number }
+export interface Platform { name: string; ja: string; line: string; p: THREE.Vector3; dir: THREE.Vector3; ground: number; published?: number }
 export interface Journey {
   legs: Leg[]; total: number; stops: Stop[]; ground: (x: number, z: number) => number;
+  /** 駅のホーム（線路の深さに置く推定の箱。公表値のある六本木だけ深さの数値を持つ） */
+  platforms: Platform[];
+  /** 徒歩区間で使った歩行空間ネットワーク（横断歩道などの区別つき）。null = 国土地理院の道路で代用 */
+  walknet: { pts: [number, number][]; s: number }[] | null;
   /** 地下鉄区間の地表線（断面図用） */
   surfaceLine: THREE.Vector3[];
   roppongi: { p: THREE.Vector3; ground: number; depth: number } | null;
@@ -118,7 +124,40 @@ function railPath(n02: NonNullable<Awaited<ReturnType<typeof loadN02>>>, line: s
   return path.reverse();
 }
 
-export function buildJourney(world: LocalFrame, worldMin: number, areas: AreaIn[], dem: DemGrid | null, n02: Awaited<ReturnType<typeof loadN02>>, school: XZ): Journey {
+/** 歩行空間ネットワーク（国土交通省）の上で、2 点間の最短の歩道をたどる */
+function walkNetRoute(net: WalkNet, world: LocalFrame, from: XZ, to: XZ) {
+  const key = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
+  const nodes = new Map<string, XZ>();
+  const adj = new Map<string, [string, number][]>();
+  const links: { pts: [number, number][]; s: number }[] = [];
+  for (const l of net.links) {
+    const pts: [number, number][] = [];
+    for (let i = 0; i < l.c.length; i += 2) pts.push(world.project(l.c[i + 1] * net.unit, l.c[i] * net.unit));
+    links.push({ pts, s: l.s });
+    for (let i = 1; i < pts.length; i++) {
+      const a = key(...pts[i - 1]), b = key(...pts[i]);
+      nodes.set(a, pts[i - 1]); nodes.set(b, pts[i]);
+      const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      (adj.get(a) ?? adj.set(a, []).get(a)!).push([b, d]);
+      (adj.get(b) ?? adj.set(b, []).get(b)!).push([a, d]);
+    }
+  }
+  const near = (p: XZ) => { let best = '', bd = Infinity; for (const [k, q] of nodes) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = k; } } return best; };
+  const s = near(from), t = near(to);
+  const dist = new Map<string, number>([[s, 0]]), prev = new Map<string, string>(), done = new Set<string>();
+  for (;;) {
+    let u = '', ud = Infinity;
+    for (const [k, d] of dist) if (!done.has(k) && d < ud) { ud = d; u = k; }
+    if (!u || u === t) break;
+    done.add(u);
+    for (const [v, w] of adj.get(u) ?? []) if (ud + w < (dist.get(v) ?? Infinity)) { dist.set(v, ud + w); prev.set(v, u); }
+  }
+  const path: XZ[] = [];
+  for (let k: string | undefined = t; k; k = prev.get(k)) path.push(nodes.get(k)!);
+  return { path: path.reverse(), links };
+}
+
+export function buildJourney(world: LocalFrame, worldMin: number, areas: AreaIn[], dem: DemGrid | null, n02: Awaited<ReturnType<typeof loadN02>>, school: XZ, walknet: WalkNet | null = null): Journey {
   const ground = makeGround(world, worldMin, areas, dem);
   const P = (lat: number, lng: number) => world.project(lat, lng);
   const st = (n: string, line: string) => { const s = n02?.stations.find((x) => x.n === n && x.l === line); return s ? (s.c as [number, number]) : null; };
@@ -133,8 +172,16 @@ export function buildJourney(world: LocalFrame, worldMin: number, areas: AreaIn[
   const tk = areas.find((a) => a.key === 'takeshiba')!;
   const dmW = P(dm[1], dm[0]);
   const loc = (p: XZ, a: AreaIn): XZ => [p[0] - a.offset.x, p[1] - a.offset.z];
-  const plan1 = planRoute(tk.data, loc(dmW, tk), loc(entry, tk));
-  const walk1 = [...plan1.path].reverse().map((p) => [p[0] + tk.offset.x, p[1] + tk.offset.z] as XZ);
+  // 竹芝桟橋 → 大門：国土交通省の歩行空間ネットワーク（歩道・横断歩道）があればその上を、なければ国土地理院の道路で
+  let walk1: XZ[];
+  let netLinks: Journey['walknet'] = null;
+  if (walknet) {
+    const r = walkNetRoute(walknet, world, entry, dmW);
+    walk1 = r.path; netLinks = r.links;
+  } else {
+    const plan1 = planRoute(tk.data, loc(dmW, tk), loc(entry, tk));
+    walk1 = [...plan1.path].reverse().map((p) => [p[0] + tk.offset.x, p[1] + tk.offset.z] as XZ);
+  }
   legs.push(leg('walk', densify([entry, ...walk1, dmW], 5, ground, 1.2), 'WALK'));
   // 3. 地下鉄：大江戸線 → 半蔵門線。深さは路線ごとの推定（六本木だけ公表値 42.3m）
   const surfaceLine: THREE.Vector3[] = [];
@@ -155,7 +202,9 @@ export function buildJourney(world: LocalFrame, worldMin: number, areas: AreaIn[
     for (const p of flat) surfaceLine.push(new THREE.Vector3(p.x, ground(p.x, p.z), p.z));
     if (first) {
       // 大門駅で地上から潜る
-      legs.push(leg('down', [new THREE.Vector3(dmW[0], ground(dmW[0], dmW[1]) + 1.2, dmW[1]), pts[0].clone()], 'DESCENT'));
+      // 大門駅：地上から縦に降りて（改札・コンコース）、ホームの端へ
+      const g0 = ground(dmW[0], dmW[1]);
+      legs.push(leg('down', [new THREE.Vector3(dmW[0], g0 + 1.2, dmW[1]), new THREE.Vector3(dmW[0], pts[0].y + 8, dmW[1]), pts[0].clone()], 'DESCENT'));
       first = false;
     }
     legs.push(leg('rail', pts, L.en, L.code));
@@ -176,7 +225,8 @@ export function buildJourney(world: LocalFrame, worldMin: number, areas: AreaIn[
       const yOff = ao.data.dem.min - worldMin, gy = ao.data.dem.at(0, 0);
       let pts = wp.curve.getSpacedPoints(Math.max(20, Math.round(wp.curve.getLength() / 4))).map((p) => new THREE.Vector3(p.x + ao.offset.x, gy + (p.y - gy) * DEPTH_X + 1.6 + yOff, p.z + ao.offset.z));
       if (pts[0].distanceTo(railEnd) > pts[pts.length - 1].distanceTo(railEnd)) pts = pts.reverse();
-      legs.push(leg('up', [railEnd.clone(), pts[0].clone()], 'TRANSFER TO MALL'));
+      // ホームから縦に上がって地下街の階へ（YouTube の「36m 上がって地上へ」に当たるところ）
+      legs.push(leg('up', [railEnd.clone(), new THREE.Vector3(railEnd.x, pts[0].y, railEnd.z), pts[0].clone()], 'CLIMB'));
       legs.push(leg('mall', pts, 'UNDERGROUND MALL'));
       mallEnd = pts[pts.length - 1].clone();
     }
@@ -199,6 +249,28 @@ export function buildJourney(world: LocalFrame, worldMin: number, areas: AreaIn[
   const w2 = densify([exitXZ, ...walk2], 5, ground, 1.2);
   legs.push(leg('up', [mallEnd.clone(), w2[0].clone()], 'EXIT'));
   legs.push(leg('walk', w2, 'SURFACE RUN'));
+  // 駅のホーム：線路の上でいちばん近い点に、進行方向へ向けて置く
+  const platforms: Platform[] = [];
+  const railLegsAll = legs.filter((l) => l.mode === 'rail');
+  const plat = (n: string, en: string, line: string, code: string, published?: number) => {
+    const c = st(n, line);
+    if (!c) return;
+    const w = P(c[1], c[0]);
+    let best: { l: Leg; i: number; d: number } | null = null;
+    for (const l of railLegsAll) if (l.line === code) l.pts.forEach((p, i) => { const d = Math.hypot(p.x - w[0], p.z - w[1]); if (!best || d < best.d) best = { l, i, d }; });
+    if (!best) return;
+    const b = best as { l: Leg; i: number; d: number };
+    const a = b.l.pts[Math.max(0, b.i - 1)], q = b.l.pts[Math.min(b.l.pts.length - 1, b.i + 1)];
+    const dir = new THREE.Vector3(q.x - a.x, 0, q.z - a.z).normalize();
+    const p = b.l.pts[b.i].clone();
+    platforms.push({ name: en, ja: `${n}駅`, line: code, p, dir, ground: ground(p.x, p.z), published });
+  };
+  const [L0, L1] = S.legs;
+  plat(L0.from.n, L0.from.en, L0.line, L0.code);
+  plat(S.published[0].n, S.published[0].en, L0.line, L0.code, S.published[0].depth);
+  plat(L0.to.n, L0.to.en, L0.line, L0.code);
+  plat(L1.from.n, L1.from.en, L1.line, L1.code);
+  plat(L1.to.n, L1.to.en, L1.line, L1.code);
   // 通し距離
   let s = 0;
   for (const l of legs) { l.s0 = s; s += l.len; }
@@ -220,7 +292,7 @@ export function buildJourney(world: LocalFrame, worldMin: number, areas: AreaIn[
   if (ml) stops.push({ name: 'UNDERGROUND MALL', ja: '渋谷の地下街', p: ml.pts[0], s: ml.s0 });
   const last = legs[legs.length - 1];
   stops.push({ name: 'TARGET', ja: S.school, p: last.pts[last.pts.length - 1], s: s });
-  return { legs, total: s, stops, ground, surfaceLine, roppongi };
+  return { legs, total: s, stops, ground, surfaceLine, roppongi, platforms, walknet: netLinks };
 }
 
 /** 通し距離 s（m）の位置 */

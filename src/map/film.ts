@@ -1,5 +1,6 @@
 // TOKYO SCHOOL MAP の本編：時刻 t（秒）を与えると、その瞬間の 1 フレームを決定的に描く（No AI Video Rerolls）。
-// 流れは YouTube のリファレンスと同じ：ターゲット宣言 → 地形とデータ → 入口（竹芝）→ 歩く → 地下鉄 → 地下街 → 地上を歩いて学校。
+// 流れは YouTube のリファレンスと同じ：目標宣言 → 4 つの層（地形・人口・建物・人の動き）→ 薄い筋 → 入口（竹芝）→ 歩く → 駅のホーム → 地下鉄 → 駅の地下を上がる → 地上を走って学校。
+// ナレーションは日本語字幕（subtitle）にして、HUD の下に出す。
 // カメラ・レイヤーの出し入れ・HUD・解析ウィンドウはすべて t の関数で、同じ t なら同じ絵になる。
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -15,6 +16,7 @@ import { finalShader } from './post';
 import { drawHud, fmtInt, W, H, type HudFrame, type Label, type Dash, type Waypoint } from './hud';
 import { PHASES, PACE, phaseAt, FPS, DURATION } from './timeline';
 import { wardEn, type Wide } from './datasets';
+import type { Corridor } from './corridor';
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const ss = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -56,6 +58,7 @@ export class Film {
     readonly wide: Wide,
     readonly target: Target,
     readonly journey: Journey,
+    readonly corridor: Corridor,
     worldMin: number,
     readonly sources: { plateau: boolean; mall: boolean; gsiRoads: boolean },
     size: { w: number; h: number },
@@ -73,7 +76,7 @@ export class Film {
     this.hudTex.minFilter = THREE.LinearFilter;
     this.hudTex.generateMipmaps = false;
 
-    this.b = buildScene(frame, worldMin, areasIn, wide, target, journey, this.u);
+    this.b = buildScene(frame, worldMin, areasIn, wide, target, journey, corridor, this.u);
     this.scene.add(this.b.root);
     this.tk = this.b.areas.find((a) => a.key === 'takeshiba')!;
     this.ao = this.b.areas.find((a) => a.key === 'aoyama')!;
@@ -178,68 +181,91 @@ export class Film {
   }
 
   // ---------------- カメラ ----------------
+  /** 薄い筋（学校 → 竹芝）の上の点。k = 0 学校、1 竹芝 */
+  private pathAt(k: number) {
+    const P = this.corridor.path;
+    if (P.length < 2) return this.entry.clone();
+    let tot = 0;
+    const cum = [0];
+    for (let i = 1; i < P.length; i++) { tot += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); cum.push(tot); }
+    const d = clamp01(k) * tot;
+    let i = 1;
+    while (i < P.length - 1 && cum[i] < d) i++;
+    const f = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]);
+    const x = lerp(P[i - 1][0], P[i][0], f), z = lerp(P[i - 1][1], P[i][1], f);
+    return new THREE.Vector3(x, this.journey.ground(x, z), z);
+  }
+
   private camAt(t: number): Cam {
     const J = this.journey, T = this.target;
     const Sc = new THREE.Vector3(T.school.x, J.ground(T.school.x, T.school.z), T.school.z);
     const O = this.wide.contours ? new THREE.Vector3(...((p) => [p[0], 0, p[1]] as const)(this.frame.project(this.wide.contours.origin.lat, this.wide.contours.origin.lng))) : Sc.clone();
     const seaH = this.hdgAt(0);
+    const mid = Sc.clone().lerp(this.entry, 0.5);
     if (t < 3) return { c: Sc, rng: lerp(2900, 2400, t / 3), tilt: 36, hdg: lerp(-35, -22, t / 3) };
-    if (t < 10) {
-      const k = ss(5.2, 9.8, t);
-      return { c: O.clone().lerp(Sc, k), rng: lerpLog(115000, 22000, k), tilt: lerp(60, 50, k), hdg: lerp(0, 10, k) };
+    if (t < 9) {
+      // 目標宣言：関東全体から目標へ寄る
+      const k = ss(4.2, 8.8, t);
+      return { c: O.clone().lerp(Sc, k), rng: lerpLog(115000, 18000, k), tilt: lerp(60, 50, k), hdg: lerp(0, 10, k) };
     }
-    if (t < 20) {
-      // データの層を重ねたあと、入口（竹芝）へ。最後は海側から見る向きにそろえる
-      const k = ss(10, 17, t), m = ss(17.2, 20, t);
-      const c = Sc.clone().lerp(this.entry, m);
-      return { c, rng: lerpLog(lerpLog(22000, 12000, k), 3400, m), tilt: lerp(lerp(50, 44, k), 36, m), hdg: lerp(lerp(10, 25, k), seaH, m) };
+    if (t < 21) {
+      // 4 つの層を重ねる：目標と入口の両方が入る高さで、ゆっくり回る
+      const k = ss(9, 12, t);
+      return { c: Sc.clone().lerp(mid, k), rng: lerpLog(18000, 11000, ss(9, 20.5, t)), tilt: lerp(50, 56, k), hdg: lerp(10, 24, clamp01((t - 9) / 12)) };
+    }
+    if (t < 31) {
+      // 薄い筋：上から格子を見て → 熱の山のふもと（目標）に寄る → 筋をたどって海へ
+      const a = ss(21, 22.5, t), z = ss(25.5, 27.8, t), m = ss(28, 30.8, t);
+      const base = { c: mid, rng: lerpLog(11000, 9000, a), tilt: lerp(56, 68, a), hdg: 24 };
+      if (z <= 0) return base;
+      const near = { c: mid.clone().lerp(Sc, z), rng: lerpLog(base.rng, 4200, z), tilt: lerp(base.tilt, 46, z), hdg: lerp(24, 30, z) };
+      if (m <= 0) return near;
+      return { c: this.pathAt(m), rng: lerpLog(4200, 3400, m), tilt: lerp(46, 36, m), hdg: lerp(30, seaH + 360 * Math.round((30 - seaH) / 360), m) };
     }
     const s = this.sAt(t);
-    const { p: R, leg } = journeyAt(J, s, new THREE.Vector3());
+    const { p: R } = journeyAt(J, s, new THREE.Vector3());
     const hd = this.hdgAt(s);
-    if (t < 25) {
+    if (t < 37) {
       // 海から：はじめは入口（竹芝）と自分の両方が入る位置から、上陸に合わせて自分に寄る
-      const k = ss(20, 25, t), m = ss(22.5, 25, t);
+      const k = ss(31, 36, t), m = ss(33.5, 36, t);
       return { c: R.clone().lerp(this.entry, 0.5 * (1 - m)), rng: lerpLog(6500, 380, k), tilt: lerp(40, 24, k), hdg: hd + 20 * (1 - m) };
     }
-    if (t < 34) return { c: R, rng: lerp(380, 260, ss(25, 26.5, t)), tilt: 22, hdg: hd };
+    if (t < 46) return { c: R, rng: lerp(380, 260, ss(36, 37.5, t)), tilt: lerp(22, 30, ss(38, 40, t)), hdg: hd };
     // 大門で潜る：引きながら真横（断面図）に回り込む
     const side = this.hdgAt(this.pace.find((p) => p.mode === 'rail')?.s0 ?? s) - 90;
-    if (t < 38) {
-      const k = ss(34, 37.8, t);
-      return { c: R, rng: lerp(260, 900, k), tilt: lerp(22, 9, k), hdg: lerp(hd, side + 360 * Math.round((hd - side) / 360), k) };
-    }
     if (t < 52) {
+      const k = ss(46, 49, t);
+      return { c: R, rng: lerp(260, 480, k), tilt: lerp(30, 10, k), hdg: lerp(hd, side + 360 * Math.round((hd - side) / 360), k) };
+    }
+    if (t < 66) {
       // 地下鉄：真横から追う（進行方向が画面の右）。六本木（公表値のある最深部）では寄る
       const near = this.nearRoppongi(s);
-      const k = ss(50.6, 52, t);
-      const rail = { c: R.clone(), rng: lerp(1000, 560, near), tilt: lerp(9, 6, near), hdg: hd - 90 };
+      const k = ss(64.6, 66, t);
+      const rail = { c: R.clone(), rng: lerp(lerp(480, 1000, ss(52, 54.5, t)), 560, near), tilt: lerp(lerp(10, 9, ss(52, 54.5, t)), 6, near), hdg: hd - 90 };
       if (k <= 0) return rail;
-      const h2 = this.hdgAt(this.sAt(52.4));
-      return { c: R, rng: lerp(rail.rng, 240, k), tilt: lerp(rail.tilt, 26, k), hdg: lerp(rail.hdg, h2 - 35 + 360 * Math.round((rail.hdg - h2 + 35) / 360), k) };
+      const h2 = this.hdgAt(this.sAt(66.4));
+      return { c: R, rng: lerp(rail.rng, 240, k), tilt: lerp(rail.tilt, 22, k), hdg: lerp(rail.hdg, h2 - 35 + 360 * Math.round((rail.hdg - h2 + 35) / 360), k) };
     }
-    if (t < 62) {
-      // 地下街：斜め後ろから。手前の地面と建物は断面で切る
-      return { c: R, rng: 220, tilt: 26, hdg: hd - 35 };
+    if (t < 76) {
+      // 渋谷駅の地下：斜め後ろから。階を上がるので少し低い角度。手前は断面で切る
+      return { c: R, rng: 230, tilt: 22, hdg: hd - 35 };
     }
-    if (t < 72) {
-      const k = ss(61.6, 62.8, t);
-      const lock = ss(70.6, 72, t);
+    if (t < 88) {
+      const k = ss(75.6, 76.8, t);
+      const lock = ss(86.6, 88, t);
       const c = R.clone().lerp(Sc, lock * 0.7);
-      return { c, rng: lerp(lerp(220, 300, k), 360, lock), tilt: lerp(lerp(26, 30, k), 32, lock), hdg: hd - 35 * (1 - k) };
+      return { c, rng: lerp(lerp(230, 300, k), 360, lock), tilt: lerp(lerp(22, 30, k), 32, lock), hdg: hd - 35 * (1 - k) };
     }
-    if (t < 84) return { c: Sc, rng: 1200, tilt: 30, hdg: 80 };
-    if (t < 92) {
-      const k = ss(84, 89, t);
+    if (t < 100) return { c: Sc, rng: 1200, tilt: 30, hdg: 80 };
+    if (t < 108) {
+      const k = ss(100, 105, t);
       const top = this.wardCentroid.get(this.b.topWardIdx) ?? Sc;
       const mine = this.wardCentroid.get(this.b.wardIdx) ?? Sc;
       const c = mine.clone().lerp(top, 0.5);
-      return { c: Sc.clone().lerp(c, k), rng: lerpLog(9000, 32000, k), tilt: lerp(40, 52, k), hdg: lerp(10, 25, clamp01((t - 84) / 8)) };
+      return { c: Sc.clone().lerp(c, k), rng: lerpLog(9000, 32000, k), tilt: lerp(40, 52, k), hdg: lerp(10, 25, clamp01((t - 100) / 8)) };
     }
     // 終わり：竹芝から学校までの道のり全体を見渡す
-    const k = clamp01((t - 92) / 6);
-    const mid = this.entry.clone().lerp(Sc, 0.5);
-    void leg;
+    const k = clamp01((t - 108) / 5);
     return { c: mid, rng: lerp(8200, 7400, k), tilt: 38, hdg: lerp(-20, 5, k) };
   }
 
@@ -286,57 +312,68 @@ export class Film {
     const u = this.u, J = this.journey;
     u.uTime.value = t;
     u.uScanH.value = this.scanH(t);
-    // 等高線：関東のスキャン → 層の下敷き → 海から上陸するあいだは海岸線の手がかりとして薄く残す
-    u.uContourA.value = t < 3 ? 0 : t < 20 ? lerp(1, 0.45, ss(10, 13, t)) : t < 25 ? lerp(0.45, 0.3, ss(19, 21, t)) * (1 - ss(23.5, 25, t)) : t >= 84 && t < 93 ? 0.35 * ss(84, 86, t) * (1 - ss(92, 93, t)) : 0;
-    u.uPopGrow.value = ss(10, 12.5, t);
-    u.uPopA.value = win(t, 10, 21, 1.2) * 0.9;
-    u.uRailA.value = win(t, 12, 21, 1) * 0.9 + (t > 84 && t < 93 ? 0.25 * win(t, 84, 93) : 0);
-    u.uSchoolA.value = win(t, 14, 21, 1) + win(t, 84, 93, 1);
+    // 層 1 地形（等高線）：関東のスキャン → 4 層の下敷き → 薄い筋の場面まで薄く → 上陸で消す
+    u.uContourA.value = t < 3 ? 0 : t < 21 ? lerp(1, 0.45, ss(9, 11, t)) : t < 37 ? lerp(0.45, 0.3, ss(21, 22, t)) * (1 - ss(34.5, 36.5, t)) : t >= 100 && t < 109 ? 0.35 * ss(100, 102, t) * (1 - ss(108, 109, t)) : 0;
+    // 層 2 人口（国勢調査 500m メッシュ）
+    u.uPopGrow.value = ss(11.5, 13.5, t);
+    u.uPopA.value = win(t, 11.5, 22.5, 1.2) * 0.9;
+    // 層 3 建物（国土地理院の建物 10 万棟の点）
+    u.uBldA.value = win(t, 14, 22.5, 1.2) * 0.9;
+    // 層 4 人の動き（駅の乗降客数から見立てた熱）
+    u.uHeatGrow.value = ss(16.5, 18, t);
+    u.uHeatA.value = win(t, 16.5, 29, 1);
+    u.uRailA.value = win(t, 19, 31, 1) * 0.5 + (t > 100 && t < 109 ? 0.25 * win(t, 100, 109) : 0);
+    u.uSchoolA.value = win(t, 100, 109, 1);
     u.uWard.value = this.b.wardIdx; u.uWard2.value = this.b.topWardIdx;
-    u.uWardA.value = win(t, 87, 93, 1);
-    u.uHeatGrow.value = ss(16, 17.5, t);
-    u.uHeatA.value = win(t, 16, 20.5, 1);
-    this.b.wide.visible = (t >= 3 && t < 25) || (t >= 84 && t < 93);
+    u.uWardA.value = win(t, 103, 108, 1);
+    // 4 層を重ねた混み具合と、薄い筋
+    u.uCostA.value = win(t, 19.5, 26, 1.2);
+    u.uPathA.value = win(t, 21, 31.5, 0.6);
+    u.uPathP.value = ss(21.5, 25, t);
+    this.b.wide.visible = (t >= 3 && t < 37) || (t >= 100 && t < 109);
 
     // 道のり
     const s = this.sAt(t);
     const runner = journeyAt(J, s, u.uRunner.value);
-    const boot = t < 3.2, end = t >= 92;
-    u.uRouteA.value = boot ? 0 : (t >= 20 && t < 72.4) ? 1 : end ? 1 - ss(95, 96, t) : 0;
-    u.uRouteP.value = end ? J.total * ss(92, 94.5, t) : s;
-    u.uSurfA.value = win(t, 35, 52.4, 1);
-    // 道のりの帯：歩き・地下街では遠くの区間（海や反対側）を消す。地下鉄と全体を見渡すときは全部
-    u.uRailRibbonA.value = t >= 51 && t < 72.4 ? lerp(1, 0.12, ss(51, 53, t)) : 1;
-    u.uRouteFar.value = (t >= 24 && t < 34.5) || (t >= 52 && t < 72.4) ? 1400 : 1e7;
-    u.uTerrA.value = win(t, 20, 72.4, 1.5) * (t >= 34 && t < 52.4 ? 1 : 0.45) + (end ? 1 - ss(95, 96, t) : 0);
-    u.uMarkA.value = boot ? 1 - ss(2.8, 3.1, t) : t >= 46 && t < 72.4 ? 1 : end ? 1 - ss(95, 96, t) : 0;
-    u.uRunnerA.value = t >= 20 && t < 71.4 ? 1 - ss(70.6, 71.4, t) : 0;
+    const boot = t < 3.2, end = t >= 108;
+    u.uRouteA.value = boot ? 0 : (t >= 31 && t < 88.4) ? 1 : end ? 1 - ss(111, 112, t) : 0;
+    u.uRouteP.value = end ? J.total * ss(108, 110.5, t) : s;
+    u.uSurfA.value = win(t, 49, 66.4, 1);
+    u.uRailRibbonA.value = t >= 65 && t < 88.4 ? lerp(1, 0.12, ss(65, 67, t)) : 1;
+    u.uRouteFar.value = (t >= 36 && t < 46.5) || (t >= 66 && t < 88.4) ? 1400 : 1e7;
+    u.uTerrA.value = win(t, 31, 88.4, 1.5) * (t >= 46 && t < 66.4 ? 1 : 0.45) + (end ? 1 - ss(111, 112, t) : 0);
+    u.uMarkA.value = boot ? 1 - ss(2.8, 3.1, t) : t >= 60 && t < 88.4 ? 1 : end ? 1 - ss(111, 112, t) : 0;
+    u.uRunnerA.value = t >= 31 && t < 87.4 ? 1 - ss(86.6, 87.4, t) : 0;
     this.b.runner.position.copy(runner.p).add(new THREE.Vector3(0, 0.6, 0));
-    u.uCrowdA.value = win(t, 24.5, 34.5, 0.8) + win(t, 61.6, 72.4, 0.6);
-    u.uCut.value = (t >= 24 && t < 34.5) || (t >= 52 && t < 72.4) ? 45 : 0;
-    u.uXray.value = t >= 34 && t < 62 ? 0.34 : 0.2;
-    u.uCityY.value = t < 94.5 ? 1 : lerp(1, 0.002, ss(94.5, 95.8, t));
+    u.uCrowdA.value = win(t, 36.5, 46.5, 0.8) + win(t, 75.6, 88.4, 0.6);
+    u.uCut.value = (t >= 36 && t < 46.5) || (t >= 66 && t < 88.4) ? 45 : 0;
+    u.uXray.value = t >= 46 && t < 76 ? 0.34 : 0.2;
+    u.uCityY.value = t < 110.5 ? 1 : lerp(1, 0.002, ss(110.5, 111.8, t));
+    // 歩行空間ネットワーク（桟橋 → 大門。横断歩道は白い帯）と駅のホーム・縦の通路
+    u.uNetA.value = win(t, 34, 46.5, 1) * 0.9;
+    u.uPlatA.value = win(t, 44, 76.4, 1);
+    u.uLevelY.value = t >= 66 && t < 76 ? runner.p.y : -1e6;
 
     // エリア：竹芝（海から上陸すると入口から建物が立ち上がる）、渋谷・青山（地下鉄の終盤に渋谷駅から）
     const tkR = this.areasIn.find((a) => a.key === 'takeshiba')!.data.radius * 1.7;
     const aoR = this.areasIn.find((a) => a.key === 'aoyama')!.data.radius * 1.7;
-    const fadeEnd = end ? 1 - ss(95.6, 96.4, t) : 1;
+    const fadeEnd = end ? 1 - ss(111.6, 112.4, t) : 1;
     this.area(this.tk, {
-      on: (t >= 20 && t < 52.4) || end, center: this.entry, r: tkR,
-      edge: end ? 1 : ss(21, 24.4, t), face: end ? 1 : ss(22.2, 25.6, t), a: fadeEnd,
-      road: (end ? 0.6 : ss(23, 25, t)) * fadeEnd, dots: win(t, 24, 30, 1), sub: win(t, 33.5, 52.4, 1) * 0.7,
+      on: (t >= 31 && t < 66.4) || end, center: this.entry, r: tkR,
+      edge: end ? 1 : ss(32, 35.4, t), face: end ? 1 : ss(33.2, 36.6, t), a: fadeEnd,
+      road: (end ? 0.6 : ss(34, 36, t)) * fadeEnd, dots: win(t, 35, 41, 1), sub: win(t, 45.5, 66.4, 1) * 0.7,
     });
     this.area(this.ao, {
-      on: boot || (t >= 46 && t < 72.4) || end, center: boot ? this.shibuya : this.shibuya, r: aoR,
-      edge: boot || end ? 1 : ss(46.5, 50.5, t), face: boot || end ? 1 : ss(47.7, 51.7, t), a: boot ? 0.8 * (1 - ss(2.8, 3.1, t)) : fadeEnd,
-      road: boot ? 0.6 * (1 - ss(2.8, 3.1, t)) : end ? 0.6 * fadeEnd : ss(48, 50, t), sub: win(t, 46, 72.4, 1) * (t > 62 ? 0.5 : t < 52 ? 0.4 : 0.8),
-      mall: win(t, 48, 72.4, 1) * (t > 62 ? 0.5 : t < 52 ? lerp(0.35, 1, ss(50.5, 52.5, t)) : 1),
+      on: boot || (t >= 60 && t < 88.4) || end, center: this.shibuya, r: aoR,
+      edge: boot || end ? 1 : ss(60.5, 64.5, t), face: boot || end ? 1 : ss(61.7, 65.7, t), a: boot ? 0.8 * (1 - ss(2.8, 3.1, t)) : fadeEnd,
+      road: boot ? 0.6 * (1 - ss(2.8, 3.1, t)) : end ? 0.6 * fadeEnd : ss(62, 64, t), sub: win(t, 60, 88.4, 1) * (t > 76 ? 0.5 : t < 66 ? 0.4 : 0.8),
+      mall: win(t, 62, 88.4, 1) * (t > 76 ? 0.5 : t < 66 ? lerp(0.35, 1, ss(64.5, 66.5, t)) : 1),
     });
-    // 断面：大門で潜ってから地下街を出るまで、カメラ側の地面と建物を切る
-    const sect = t >= 35.2 && t < 61.8;
+    // 断面：大門で潜ってから地下を出るまで、カメラ側の地面と建物を切る
+    const sect = t >= 47.2 && t < 75.8;
     if (sect) {
       const dir = H2V(cam.hdg);
-      const keep = runner.p.clone().addScaledVector(dir, t < 52 ? -60 : -45);
+      const keep = runner.p.clone().addScaledVector(dir, t < 66 ? -60 : -45);
       this.b.clipFront.normal.copy(dir);
       this.b.clipFront.constant = -dir.dot(keep);
     } else {
@@ -346,7 +383,7 @@ export class Film {
   }
 
   private vision(t: number): [number, number, number, string] {
-    const th = win(t, 65, 67.5, 0.12), nv = win(t, 67.5, 70, 0.12);
+    const th = win(t, 80.5, 83, 0.12), nv = win(t, 83, 85.5, 0.12);
     return [1 - th - nv, th, nv, nv > 0.5 ? 'NIGHT' : th > 0.5 ? 'THERMAL' : 'FUI'];
   }
 
@@ -361,11 +398,11 @@ export class Film {
     const fu = this.final.uniforms;
     fu.uVision.value.set(f1, f2, f3);
     fu.uFrame.value = frame;
-    fu.uCrt.value = clamp01((t - 96.2) / 1.8);
+    fu.uCrt.value = clamp01((t - 111.2) / 1.8);
     let gl = 0;
-    for (const c of [3, 20, 25, 34, 38, 52, 62, 72, 84, 65, 67.5, 70]) gl = Math.max(gl, 1 - Math.abs(t - c) / 0.22);
+    for (const c of [3, 21, 31, 37, 46, 52, 66, 76, 88, 100, 80.5, 83, 85.5]) gl = Math.max(gl, 1 - Math.abs(t - c) / 0.22);
     fu.uGlitch.value = clamp01(gl);
-    const dashOn = t >= 72.4 && t < 84;
+    const dashOn = t >= 88.4 && t < 100;
     fu.uSceneA.value = dashOn ? 0 : 1;
     fu.uHudA.value = 1;
     drawHud(this.hudCtx, this.hudFrame(t, frame, cam, vname));
@@ -422,10 +459,19 @@ export class Film {
     const plateau = this.sources.plateau ? 'PLATEAU 3D CITY MODEL (MLIT)' : 'OSM BUILDINGS';
     const tgt = `TARGET: ${S.schoolEn} // SECTOR ${S.sector}`;
     const dm = stop('DAIMON'), rp = stop('ROPPONGI'), ai = stop('AOYAMA'), sb = stop('SHIBUYA'), ml = stop('UNDERGROUND');
-    const tR = rp ? this.tOfS(rp.s) : 45, tA = ai ? this.tOfS(ai.s) : 48;
+    const tR = rp ? this.tOfS(rp.s) : 58, tA = ai ? this.tOfS(ai.s) : 61;
+    const net = !!J.walknet;
+    const Cr = this.corridor;
+    const pf = (n: string) => J.platforms.find((x) => x.name === n);
+    const platLabel = (n: string, sub: string, accent = false) => {
+      const p = pf(n);
+      if (!p) return;
+      L(p.p, { text: p.published ? `${n} -${p.published} M` : `${n} PLATFORM`, jp: p.ja, sub: p.published ? `${p.line} // TOEI PUBLISHED` : `${p.line} // DEPTH EST — NO VALUE`, accent });
+      if (sub) L(p.p.clone().setY(p.ground), { text: sub, sub: 'GSI DEM' });
+    };
     switch (ph.key) {
       case 'boot':
-        src = [`■ SRC ${plateau} // GSI DEM // MLIT KSJ — PROCESSED`];
+        src = [`■ SRC ${plateau} // GSI DEM // GSI BUILDINGS // MLIT KSJ — PROCESSED`];
         tel = [`BLDG ${fmtInt(bldg)}`, `JOURNEY ${km(J.total)} KM`, `LEGS ${J.legs.length}`];
         rxl = [[0.3, 'BRIEFING START // OPEN DATA ONLY']];
         break;
@@ -438,36 +484,49 @@ export class Film {
         if (t > 7.5) L(school, { text: `SECTOR ${S.sector}`, jp: S.sectorJa, sub: `${T.school.lat.toFixed(4)}N ${T.school.lng.toFixed(4)}E`, lock: true, accent: true });
         break;
       }
-      case 'layers': {
-        src = ['■ SRC E-STAT CENSUS 2020 500M MESH // MLIT KSJ N02 RAIL // P29 SCHOOLS // S12 RIDERSHIP 2023', '— PROCESSED // HEAT = SIM'];
-        tel = [`POP CELLS ${fmtInt(c.popCells)}`, `POP ${fmtInt(c.popTotal)}`, `RAIL ${fmtInt(c.railLines)} / SUBWAY ${fmtInt(c.subwayLines)}`, `SCHOOLS ${fmtInt(c.schools)}`, `S12 STN ${fmtInt(c.riders)}`];
+      case 'overlay': {
+        src = ['■ SRC GSI DEM // E-STAT CENSUS 2020 500M MESH // GSI VECTOR TILE BUILDINGS // MLIT KSJ S12 RIDERSHIP 2023', '— PROCESSED // FOOT TRAFFIC = SIM FROM RIDERSHIP'];
+        const n = (t >= 9 ? 1 : 0) + (t >= 11.5 ? 1 : 0) + (t >= 14 ? 1 : 0) + (t >= 16.5 ? 1 : 0);
+        tel = [`LAYERS ${n} / 4`, `TERRAIN ${fmtInt(c.contourSeg)} SEG`];
+        if (t >= 11.5) tel.push(`POP ${fmtInt(c.popTotal)} // ${fmtInt(c.popCells)} CELLS`);
+        if (t >= 14) tel.push(`STRUCTURES ${fmtInt(c.structures)}`);
+        if (t >= 16.5) tel.push(`FOOT TRAFFIC ${fmtInt(c.riders)} STN // SIM`);
         rxl = [
-          [10, `E-STAT ${fmtInt(c.popCells)} CELLS // 1 M = ${(1 / POP_M).toFixed(1)} PERSONS`], [12, `N02 ${fmtInt(c.railLines + c.subwayLines)} LINES`],
-          [14, `P29 ${fmtInt(c.schools)} JUNIOR HIGH SCHOOLS`], [16, `S12 ${fmtInt(c.riders)} STATIONS // R 300 M // SIM HEAT`],
-          [17.4, `OUR ENTRY POINT: ${S.entry.name}`],
+          [9, 'LAYER 1 // TERRAIN // GSI DEM'], [11.5, `LAYER 2 // POPULATION // ${fmtInt(c.popCells)} CELLS // 1 M = ${(1 / POP_M).toFixed(1)} PERSONS`],
+          [14, `LAYER 3 // STRUCTURES // ${fmtInt(c.structures)} BUILDINGS`], [16.5, `LAYER 4 // FOOT TRAFFIC // ${fmtInt(c.riders)} STATIONS // R 300 M // SIM`],
+          [19.5, `OVERLAY 4 LAYERS // ${fmtInt(c.cells)} CELLS × 100 M`],
         ];
-        if (t > 16.5 && t < 17.4 && b.heatPeak) L(new THREE.Vector3(b.heatPeak.x, b.heatPeak.y * this.u.uHeatGrow.value, b.heatPeak.z), { text: `PEAK ${fmtInt(b.heatPeak.v)} /DAY`, jp: `${b.heatPeak.name}`, sub: 'S12 2023 // SIM' });
-        if (t > 14) L(school, { text: 'TARGET', jp: T.school.name, lock: true, accent: true });
-        if (t > 17.4) L(this.entry, { text: `ENTRY ${S.entry.name}`, jp: S.entry.ja, lock: true, accent: true });
+        if (t > 17 && b.heatPeak) L(new THREE.Vector3(b.heatPeak.x, b.heatPeak.y * this.u.uHeatGrow.value, b.heatPeak.z), { text: `PEAK ${fmtInt(b.heatPeak.v)} /DAY`, jp: `${b.heatPeak.name}`, sub: 'S12 2023 // SIM' });
+        if (t > 9.5) L(school, { text: 'TARGET', jp: T.school.name, lock: true, accent: true });
+        break;
+      }
+      case 'corridor': {
+        src = ['■ SRC 4 LAYERS ABOVE — LOW-DENSITY PATH COMPUTED IN-BROWSER (WEIGHTS = SIM)'];
+        tel = [`CELLS ${fmtInt(c.cells)}`, `THIN ${fmtInt(Cr.thin)} (LOWEST 25%)`, `PATH ${km(this.pathLen())} KM`];
+        rxl = [[21, `LOW-DENSITY PATH // ${fmtInt(Cr.thin)} THIN CELLS`], [25.5, 'TARGET AT THE FOOT OF THE HEAT PEAK // NO FRONT ENTRY'], [28, `PATH LEADS TO THE SEA // OUR ENTRY POINT: ${S.entry.name}`]];
+        const hp = b.heatNear ?? b.heatPeak;
+        if (hp && t > 25.5 && t < 29) L(new THREE.Vector3(hp.x, hp.y * this.u.uHeatGrow.value, hp.z), { text: `HEAT PEAK ${fmtInt(hp.v)} /DAY`, jp: hp.name, sub: 'S12 2023 // SIM' });
+        L(school, { text: 'TARGET', jp: T.school.name, lock: true, accent: true });
+        if (t > 26) L(this.entry, { text: `ENTRY ${S.entry.name}`, jp: S.entry.ja, lock: true, accent: true });
         break;
       }
       case 'sea':
         src = [`■ SRC GSI DEM // ${plateau}${lod2 ? ' LOD2/LOD1' : ''} — PROCESSED`];
         tel = [dist, `BLDG ${fmtInt(this.tk.buildings)}${this.tk.lod2 ? ` (LOD2 ${fmtInt(this.tk.lod2)})` : ''}`, `EDGES ${fmtInt(this.tk.edges)}`];
-        rxl = [[20, `OUR ENTRY POINT: ${S.entry.name} // FROM ${S.sea.name}`], [22.4, `BUILD-UP ${fmtInt(this.tk.buildings)} STRUCTURES // EDGE → FACE`]];
+        rxl = [[31, `OUR ENTRY POINT: ${S.entry.name} // FROM ${S.sea.name}`], [33.4, `BUILD-UP ${fmtInt(this.tk.buildings)} STRUCTURES // EDGE → FACE`]];
         L(this.entry, { text: S.entry.name, jp: S.entry.ja, lock: true, accent: true });
         break;
       case 'walk':
-        src = [`■ SRC ${plateau} // GSI ROAD CENTERLINE — CROWD = SIM`];
-        tel = [dist, `WALK ${fmtInt(walk1)} M`, `ROADS ${fmtInt(this.tk.roads)}`, `CROWD ${fmtInt(c.crowd)} // SIM`];
-        rxl = [[25, `ON FOOT // ${S.entry.name} → ${S.legs[0].from.en} STN // ${fmtInt(walk1)} M`], [29.6, 'CROWD POINTS ARE SIMULATED // NOT MEASURED']];
+        src = [net ? '■ SRC MLIT PEDESTRIAN NETWORK (G-SPATIAL INFO CENTER) // ' + plateau + ' — CROWD = SIM' : `■ SRC ${plateau} // GSI ROAD CENTERLINE — CROWD = SIM`];
+        tel = [dist, `WALK ${fmtInt(walk1)} M`, net ? `LINKS ${fmtInt(c.netLinks)} // CROSSWALK ${fmtInt(c.crossings)}` : `ROADS ${fmtInt(this.tk.roads)}`, `CROWD ${fmtInt(c.crowd)} // SIM`];
+        rxl = [[37, `ON FOOT // ${S.entry.name} → ${S.legs[0].from.en} STN // ${fmtInt(walk1)} M`], [41, net ? `PEDESTRIAN NETWORK // ${fmtInt(c.crossings)} CROSSWALKS // CROWD = SIM` : 'CROWD POINTS ARE SIMULATED // NOT MEASURED']];
         if (dm) L(g(dm.p.x, dm.p.z), { text: `${S.legs[0].from.en} STN`, jp: dm.ja, sub: S.legs[0].en, lock: true, accent: true });
         break;
       case 'down':
-        src = ['■ SRC MLIT KSJ N02 RAIL — DEPTH ESTIMATED ×2'];
-        tel = [dist, `LINE ${S.legs[0].code} // ${S.legs[0].en}`, `DEPTH ×${DEPTH_X} // EST`, 'X-RAY 2-PASS'];
-        rxl = [[34, `DESCEND // ${S.legs[0].from.en} STN // ${S.legs[0].en}`], [36, `SECTION VIEW // DEPTH ×${DEPTH_X} // ESTIMATED — NO VALUES SHOWN`]];
-        if (dm) L(g(dm.p.x, dm.p.z), { text: `${S.legs[0].from.en} STN`, jp: dm.ja });
+        src = ['■ SRC MLIT KSJ N02 RAIL — PLATFORM DEPTH ESTIMATED // NO STATION INTERIOR DATA'];
+        tel = [dist, `LINE ${S.legs[0].code} // ${S.legs[0].en}`, `DEPTH ×${DEPTH_X} // EST`, 'DEPARTURE --:--'];
+        rxl = [[46, `${S.legs[0].from.en} STN // ${S.legs[0].en} // TIMETABLE N/A`], [49, `SECTION VIEW // DEPTH ×${DEPTH_X} // ESTIMATED — NO VALUES SHOWN`]];
+        platLabel(S.legs[0].from.en, 'GROUND');
         break;
       case 'tunnel': {
         const onOedo = !ai || s < ai.s;
@@ -475,85 +534,122 @@ export class Film {
         src = ['■ SRC MLIT KSJ N02 RAIL // DEPTH EST ×2', `ROPPONGI ${S.published[0].depth} M = ${S.published[0].source}`];
         tel = [dist, `LINE ${Lg.code} // ${Lg.en}`, `${Lg.from.en} → ${Lg.to.en}`, `RAIL ${km(railM)} KM`, `DEPTH ×${DEPTH_X} // EST`];
         rxl = [
-          [38, `${S.legs[0].en} // ${S.legs[0].from.en} → ${S.legs[0].to.en} // ${km(oedoM)} KM`],
-          [Math.max(39, tR - 1.6), `${S.published[0].en} // DEEPEST TOEI STATION // -${S.published[0].depth} M (PUBLISHED)`],
-          [Math.max(41, tA - 0.6), `TRANSFER ${S.legs[1].from.en} // ${S.legs[1].en} → ${S.legs[1].to.en} // ${km(hanzoM)} KM`],
+          [52, `${S.legs[0].en} // ${S.legs[0].from.en} → ${S.legs[0].to.en} // ${km(oedoM)} KM`],
+          [Math.max(53, tR - 1.6), `${S.published[0].en} // DEEPEST TOEI STATION // -${S.published[0].depth} M (PUBLISHED)`],
+          [Math.max(55, tA - 0.6), `TRANSFER ${S.legs[1].from.en} // ${S.legs[1].en} → ${S.legs[1].to.en} // ${km(hanzoM)} KM`],
         ];
-        if (rp && J.roppongi) {
-          L(rp.p, { text: `${S.published[0].en} -${S.published[0].depth} M`, jp: rp.ja, sub: `${S.legs[0].code} // TOEI PUBLISHED`, accent: true });
-          L(g(rp.p.x, rp.p.z), { text: 'GROUND', sub: 'GSI DEM' });
-        }
-        if (ai) L(ai.p, { text: S.legs[1].from.en, jp: ai.ja, sub: `TRANSFER ${S.legs[0].code} → ${S.legs[1].code}` });
-        if (sb) L(sb.p, { text: `${S.legs[1].to.en} STN`, jp: sb.ja, sub: S.legs[1].code });
-        if (dm && t < 41) L(dm.p, { text: S.legs[0].from.en, jp: dm.ja });
+        if (Math.abs(s - (rp?.s ?? -1e9)) < 1600) platLabel(S.published[0].en, 'GROUND', true);
+        if (ai && Math.abs(s - ai.s) < 1600) platLabel(S.legs[1].from.en, '');
+        if (sb && sb.s - s < 1600) platLabel(S.legs[1].to.en, '');
+        if (dm && t < 55) platLabel(S.legs[0].from.en, '');
         break;
       }
       case 'mall':
         src = [`■ SRC PLATEAU UNDERGROUND MALL LOD4 (MLIT) — PROCESSED // DEPTH ×${DEPTH_X}`];
-        tel = [dist, `MALL WALK ${fmtInt(mallM)} M`, `MALL LEVELS ${this.ao.mallLevels}`, 'X-RAY 2-PASS'];
-        rxl = [[52, `SUB-SURFACE // ${S.sector} UNDERGROUND MALL // PLATEAU LOD4`], [56.5, `WALK UNDERGROUND // ${fmtInt(mallM)} M // ${this.ao.mallLevels} LEVELS`]];
+        tel = [dist, `MALL WALK ${fmtInt(mallM)} M`, `MALL LEVELS ${this.ao.mallLevels}`, `LEVEL ${leg.mode === 'up' ? 'CLIMB' : 'MALL'}`];
+        rxl = [[66, `${S.legs[1].to.en} STN // CLIMB ${this.ao.mallLevels} LEVELS // PLATEAU LOD4`], [70, `SUB-SURFACE WALK // ${fmtInt(mallM)} M`]];
         if (ml) L(ml.p, { text: 'UNDERGROUND MALL', jp: ml.ja, sub: 'PLATEAU LOD4' });
         L(school, { text: 'TARGET', jp: T.school.name, lock: true, accent: true });
         break;
-      case 'run':
+      case 'run': {
+        const rem = Math.max(0, J.total - s);
         src = [`■ SRC GSI ROAD CENTERLINE // ${plateau} — CROWD = SIM`];
-        tel = [dist, `TO TARGET ${fmtInt(Math.max(0, J.total - s))} M`, `CROWD ${fmtInt(c.crowd)} // SIM`, `ON ROUTE ${fmtInt(c.crowdOnRoute)}`];
-        rxl = [[62, `SURFACE RUN // ${fmtInt(walk2)} M TO TARGET // CROWD = SIM`], [65, `VISION ${'THERMAL'}`], [67.5, 'VISION NIGHT'], [70, `TARGET ${S.schoolEn} // LOCK`]];
-        L(school, { text: 'TARGET', jp: T.school.name, lock: true, accent: true });
+        tel = [dist, `TO TARGET ${fmtInt(rem)} M`, `CROWD ${fmtInt(c.crowd)} // SIM`, `ON ROUTE ${fmtInt(c.crowdOnRoute)}`];
+        rxl = [[76, `SURFACE RUN // ${fmtInt(walk2)} M TO TARGET // CROWD = SIM`], [80.5, 'VISION THERMAL // AVOID HEAT'], [83, 'VISION NIGHT'], [86.6, `TARGET ${S.schoolEn} // LOCK`]];
+        L(school, { text: 'TARGET', jp: T.school.name, sub: `${fmtInt(rem)} M`, lock: true, accent: true });
         break;
+      }
       case 'punch':
         src = ['■ SRC ALL LAYERS ABOVE — ANALYSIS COMPUTED IN-BROWSER'];
         tel = ['WINDOWS 15', 'VIEWS 3'];
-        rxl = [[72, 'TARGET ANALYSIS // 15 WINDOWS // ALL VALUES FROM OPEN DATA']];
+        rxl = [[88, 'TARGET ANALYSIS // 15 WINDOWS // ALL VALUES FROM OPEN DATA']];
         break;
       case 'epi': {
         const top = b.wards[b.topWardIdx], mine = b.wards[b.wardIdx];
         src = ['■ SRC MLIT KSJ P29 SCHOOL DATA (FY2023) — JUNIOR HIGH / SECONDARY / COMPULSORY'];
         tel = [`SCHOOLS ${fmtInt(c.schools)}`, `23 WARDS ${b.wards.filter((w) => wardEn(w.name) !== w.name).reduce((a, w) => a + w.count, 0)}`];
-        rxl = [[84, mine && top ? `${wardEn(mine.name)} ${mine.count} SCHOOLS // MAX ${wardEn(top.name)} ${top.count}` : 'SCHOOL DISTRIBUTION']];
+        rxl = [[100, mine && top ? `${wardEn(mine.name)} ${mine.count} SCHOOLS // MAX ${wardEn(top.name)} ${top.count}` : 'SCHOOL DISTRIBUTION']];
         for (const [i, k] of [[b.wardIdx, 'TARGET WARD'], [b.topWardIdx, 'MAX']] as const) {
           const w = this.wardCentroid.get(i);
-          if (w && t > 87 && !(k === 'MAX' && i === b.wardIdx)) L(w.clone().setY(420), { text: `${k} ${wardEn(b.wards[i].name)}`, jp: b.wards[i].name, sub: `${b.wards[i].count} SCHOOLS`, accent: k !== 'MAX' });
+          if (w && t > 103 && !(k === 'MAX' && i === b.wardIdx)) L(w.clone().setY(420), { text: `${k} ${wardEn(b.wards[i].name)}`, jp: b.wards[i].name, sub: `${b.wards[i].count} SCHOOLS`, accent: k !== 'MAX' });
         }
         break;
       }
       case 'off':
-        src = ['■ SRC GSI // MLIT PLATEAU / KSJ // E-STAT'];
+        src = ['■ SRC GSI // MLIT PLATEAU / KSJ / PEDESTRIAN NETWORK // E-STAT'];
         tel = [`JOURNEY ${km(J.total)} KM`, 'BRIEFING END'];
-        rxl = [[92, `${S.entry.name} → ${S.sector} // WALK · TRAIN · UNDERGROUND // ${km(J.total)} KM`], [94.6, 'END OF BRIEFING // SIGNAL OFF']];
+        rxl = [[108, `${S.entry.name} → ${S.sector} // WALK · TRAIN · UNDERGROUND // ${km(J.total)} KM`], [110.6, 'END OF BRIEFING // SIGNAL OFF']];
         L(this.entry, { text: S.entry.name, jp: S.entry.ja });
         L(school, { text: 'TARGET', jp: T.school.name, accent: true });
         break;
     }
     const [rx, rxT] = this.rx(t, rxl);
+    const sub = this.subtitle(t, { walk1, rem: Math.max(0, J.total - s), tR, tA });
     // ウェイポイント（道のりの立ち寄り地点。通り過ぎたら CLEAR、次の 1 つが LOCK）
-    const going = t >= 20 && t < 72.4;
+    const going = t >= 31 && t < 88.4;
     let lockSet = false;
     const waypoints: Waypoint[] = J.stops.map((st) => {
       let status: Waypoint['status'] = '----';
-      if (t >= 72.4) status = 'CLEAR';
+      if (t >= 88.4) status = 'CLEAR';
       else if (going) {
         if (s >= st.s - 1) status = 'CLEAR';
         else if (!lockSet) { status = 'LOCK'; lockSet = true; }
       } else if (st.name === 'TARGET' && t >= 3) status = 'LOCK';
-      else if (st.name === S.entry.name && t >= 17.4) status = 'LOCK';
+      else if (st.name === S.entry.name && t >= 26) status = 'LOCK';
       const label = st.name === 'ROPPONGI' ? `ROPPONGI -${S.published[0].depth}M` : st.name;
       return { label, jp: st.ja, status };
     });
     const camH = this.camera.position.y;
-    const under = leg.mode !== 'sea' && leg.mode !== 'walk' && t >= 34 && t < 62;
+    const under = leg.mode !== 'sea' && leg.mode !== 'walk' && t >= 46 && t < 76;
     const depth = J.ground(R.x, R.z) - R.y;
     return {
       t, frame, phase: ph.name, op, vision,
-      src, tel, rx, rxT, labels,
+      src, tel, rx, rxT, labels, sub,
       scale: under ? { kind: 'DEPTH', value: Math.max(0, depth), max: 100, note: `×${DEPTH_X} EST` } : { kind: 'ALT', value: camH, max: camH > 5000 ? 120000 : 3000, note: camH > 5000 ? '0–120 KM' : '0–3 KM' },
       waypoints, cam: { rng: cam.rng, tilt: cam.tilt, hdg: cam.hdg },
       title: t < 3.2 ? { a: Math.min(ss(0.2, 0.8, t), 1 - ss(2.6, 3.0, t)), lines: [document.title.split('—')[0].trim() || 'TOKYO SCHOOL MAP', tgt, 'OPEN DATA ONLY // ALL FRAMES RENDERED BY CODE'], jp: `${S.school} ／ ${S.sectorJa}` } : undefined,
-      fold: t < 92.5 ? 1 : 1 - ss(92.5, 93.5, t),
-      dash: ph.key === 'punch' && this.dash ? this.dash : undefined, dashT: t - 72,
+      fold: t < 108.5 ? 1 : 1 - ss(108.5, 109.3, t),
+      dash: ph.key === 'punch' && this.dash ? this.dash : undefined, dashT: t - 88,
       chart: ph.key === 'epi' ? this.chart(t) : undefined,
-      sceneAccents: this.u.uRouteA.value > 0.05 && !(t >= 72.4 && t < 84) ? 1 : 0,
+      sceneAccents: this.u.uRouteA.value > 0.05 && !(t >= 88.4 && t < 100) ? 1 : 0,
     } as HudFrame;
+  }
+
+  private pathLen() {
+    const P = this.corridor.path;
+    let L = 0;
+    for (let i = 1; i < P.length; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    return L;
+  }
+
+  /** 日本語字幕（YouTube のナレーションを、このサービスの道のりに置き換えたもの） */
+  private subtitle(t: number, v: { walk1: number; rem: number; tR: number; tA: number }): HudFrame['sub'] {
+    const b = this.b, S = SCENARIO;
+    const top = b.wards[b.topWardIdx], mine = b.wards[b.wardIdx];
+    const r10 = (m: number) => fmtInt(Math.round(m / 10) * 10);
+    const list: [number, number, string][] = [
+      [3.2, 8.8, `作戦領域、東京。目標は${S.sectorJa}、${S.school}。`],
+      [9.2, 20.8, '地形、人口、建物、人の動き。4つを重ねるわ。'],
+      [21.2, 25.3, '人も熱も薄い筋は、ここ。'],
+      [25.5, 30.8, '熱の山のふもとが目標。正面からは入らないわ。この筋は海へ続く。'],
+      [31.2, 36.8, `入り口は${S.entry.ja}。船で${S.entry.ja}桟橋に着けるわ。`],
+      [37.2, 45.8, `桟橋から${S.legs[0].from.n}駅までは歩く。${r10(v.walk1)}m。`],
+      [46.2, 48.8, `${S.legs[0].from.n}から都営大江戸線。発車時刻はデータにないわ。時計は横棒のまま。`],
+      [49.0, 51.9, `${S.legs[0].from.n}駅、ホームへ降りるわ。`],
+      [52.3, v.tR - 1.8, `地上には出ないわ。大江戸線で${S.legs[0].to.n}へ。`],
+      [v.tR - 1.6, v.tA - 0.8, `一番深いのは${S.published[0].n}、地下${S.published[0].depth}m。都営の公表値よ。`],
+      [v.tA - 0.6, 65.8, `${S.legs[1].from.n}で半蔵門線に乗り換えて、${S.legs[1].to.n}へ。`],
+      [66.2, 75.8, `${S.legs[1].to.n}駅。地下の階を上がって、地上へ。`],
+      [76.2, 80.3, '後は走るわ。人だらけね。避けながら行くわ。'],
+      [80.5, 84.8, '熱を避けて、暗がりを抜ける。'],
+      [85.0, 88.1, `目標まで、あと${r10(v.rem)}m。`],
+      [88.3, 93.8, `見つけた。${S.school}。`],
+      [94, 99.8, '解析の窓は15枚。数字はすべてオープンデータから。'],
+      [100.3, 107.9, mine && top ? `${mine.name}の中学校は${mine.count}校。一番多いのは${top.name}の${top.count}校。` : '23区の中学校の数を比べるわ。'],
+      [108.2, 112.4, '以上。いってらっしゃい。'],
+    ];
+    for (const [a, z, text] of list) if (t >= a && t < z) return { text, t: t - a, a: 1 - ss(z - 0.25, z, t) };
+    return undefined;
   }
 
   private chart(t: number): HudFrame['chart'] {
@@ -562,7 +658,7 @@ export class Film {
     const rows = wards.slice(0, 10);
     if (!rows.some((w) => w.i === b.wardIdx) && b.wardIdx >= 0 && wardEn(b.wards[b.wardIdx].name) !== b.wards[b.wardIdx].name) rows.push(wards.find((w) => w.i === b.wardIdx)!);
     return {
-      a: ss(85, 86.2, t) * (1 - ss(91.4, 92, t)),
+      a: ss(101, 102.2, t) * (1 - ss(107.4, 108, t)),
       title: '23 WARDS // JUNIOR HIGH SCHOOLS (P29 FY2023)',
       rows: rows.map((w) => ({ name: wardEn(w.name), jp: w.name, v: w.count, target: w.i === b.wardIdx, top: w.i === b.topWardIdx })),
     };
@@ -574,9 +670,9 @@ export class Film {
     const aoIn = this.areasIn.find((a) => a.key === 'aoyama')!;
     // 3 アングル：真上・斜め・寄り（実際のシーンから描画。学校側のエリアだけ）
     const cam0: Cam = { c: new THREE.Vector3(), rng: 1, tilt: 30, hdg: 0 };
-    this.layers(66, cam0);
+    this.layers(80, cam0);
     const u = this.u;
-    u.uRunnerA.value = 0; u.uCrowdA.value = 0; u.uCut.value = 0; u.uRouteP.value = J.total;
+    u.uRunnerA.value = 0; u.uCrowdA.value = 0; u.uCut.value = 0; u.uRouteP.value = J.total; u.uPlatA.value = 0; u.uNetA.value = 0;
     this.tk.group.visible = false;
     this.area(this.ao, { on: true, center: this.shibuya, r: 1e6, edge: 1, face: 1, road: 1 });
     b.wide.visible = false; b.clipFront.constant = 1e9; b.clipFront.normal.set(0, 0, 1);

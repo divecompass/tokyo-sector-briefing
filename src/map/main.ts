@@ -12,6 +12,7 @@ import { Film } from './film';
 import { renderSoundtrack } from './audio';
 import { DURATION, FPS, phaseAt } from './timeline';
 import type { Target } from './scene';
+import { buildCorridor } from './corridor';
 import { SCENARIO, buildJourney, type AreaIn, type DemGrid } from './journey';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -79,19 +80,23 @@ async function prepare() {
     station: { name: `${SCENARIO.legs[1].to.n}駅`, lat: sbLat, lng: sbLng, x: bx, z: bz, lines: [SCENARIO.legs[1].line] },
   };
   status('道のりを組み立てています…');
-  const journey = buildJourney(frame, worldMin, areas, dem, n02, [sx, sz]);
+  const journey = buildJourney(frame, worldMin, areas, dem, n02, [sx, sz], wide.walknet);
+  // 4 つの層を重ねて、学校から竹芝までの「薄い筋」を探す
+  const corridor = buildCorridor(frame, wide, journey.ground, [sx, sz], [journey.stops[0].p.x, journey.stops[0].p.z]);
   status('3D を組み立てています…');
   film?.dispose();
   const [w, h] = SIZES[quality];
-  film = new Film(canvas, frame, areas, wide, target, journey, worldMin, { plateau: !!ao.plateau, mall: !!ao.mall, gsiRoads: !!ao.gsiRoads }, { w, h });
+  film = new Film(canvas, frame, areas, wide, target, journey, corridor, worldMin, { plateau: !!ao.plateau, mall: !!ao.mall, gsiRoads: !!ao.gsiRoads }, { w, h });
   film.prepareDash();
   credits = [
-    '出典：国土地理院（標高タイル・道路中心線を加工して作成）',
+    '出典：国土地理院（標高タイル・道路中心線・ベクトルタイルの建築物を加工して作成）',
+    ...(wide.walknet ? ['出典：「歩行空間ネットワークデータ（大門駅周辺）」（国土交通省、G空間情報センター）を加工して作成'] : []),
     `3D都市モデル（Project PLATEAU）（国土交通省）を加工して作成（建築物${ao.mall ? '・地下街' : ''}）`,
     '出典：国土数値情報（鉄道データ・駅別乗降客数データ・学校データ）（国土交通省）を加工して作成',
     '出典：政府統計の総合窓口(e-Stat)「令和2年国勢調査」500mメッシュ（総務省統計局）を加工して作成',
     `六本木駅（大江戸線）の深さ ${SCENARIO.published[0].depth}m は東京都交通局の公表値です。ほかの地下鉄の深さは推定のため数値を出していません。`,
-    '人の点・乗降客数の熱の山は実測ではなく見立て（SIM）です。',
+    '人の点・乗降客数の熱の山・4つの層を重ねた点数は実測ではなく見立て（SIM）です。',
+    '駅の構内（改札・通路）のデータと時刻表は見つからなかったため、ホームは推定の箱で描き、時計は --:-- のままにしています。',
   ];
   $('#credits-list').innerHTML = credits.map((c) => `<li>${c.replace(/</g, '&lt;')}</li>`).join('');
   status('音を作っています…');
