@@ -15,7 +15,12 @@ export interface Contours { origin: { lat: number; lng: number }; unit: number; 
 export interface Rider { n: string; v: number; ops: number; c: [number, number] }
 export interface PopRow { lat: number; lng: number; pop: number; old: number; code: number }
 
+export interface Structures { unit: number; count: number; p: number[] } // [lng, lat, 面積 m²] × count（経緯度は unit 単位の整数）
+export interface WalkNet { unit: number; source: string; links: { c: number[]; s: number; w: number; f: number; r: number }[] }
+
 export interface Wide {
+  structures: Structures | null;
+  walknet: WalkNet | null;
   contours: Contours | null;
   riders: Rider[];
   riderYear: number;
@@ -27,12 +32,14 @@ export interface Wide {
 let wide: Promise<Wide> | null = null;
 export function loadWide(log: (m: string) => void): Promise<Wide> {
   wide ??= (async () => {
-    const [c, r, schools, p, n02] = await Promise.all([
+    const [c, r, schools, p, n02, structures, walknet] = await Promise.all([
       json<{ origin: Contours['origin']; unit: number; levels: Contours['levels']; segments: number; data: string }>('./static/contours-kanto.json'),
       json<{ year: number; stations: Rider[] }>('./static/ridership-s12-tokyo.json'),
       loadSchools(),
       json<{ rows: [number, number, number][] }>('./static/pop-mesh500-tokyo.json'),
       loadN02(),
+      json<Structures>('./static/structures-journey.json'),
+      json<WalkNet>('./static/walknet-daimon.json'),
     ]);
     let contours: Contours | null = null;
     if (c) {
@@ -47,7 +54,8 @@ export function loadWide(log: (m: string) => void): Promise<Wide> {
     log(`E-STAT 500M MESH // ${pop.length} CELLS`);
     log(`S12 RIDERSHIP // ${r?.stations.length ?? 0} STATIONS`);
     log(`P29 SCHOOLS // ${schools.length}`);
-    return { contours, riders: r?.stations ?? [], riderYear: r?.year ?? 0, schools, pop, n02 };
+    log(`GSI BUILDINGS // ${structures?.count ?? 0}`);
+    return { structures, walknet, contours, riders: r?.stations ?? [], riderYear: r?.year ?? 0, schools, pop, n02 };
   })();
   return wide;
 }
