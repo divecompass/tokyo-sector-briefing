@@ -46,6 +46,7 @@ let tNow = 0;
 let muted = false;
 let credits: string[] = [];
 let busy = false;
+let prepJob = 0, preparing = false;
 /** いま映像にしている組み合わせ（共有リンク用） */
 let current: { school: string; from: string } = { school: SCENARIO.school, from: '' };
 
@@ -88,7 +89,10 @@ function nearestStationName(n02: NonNullable<Awaited<ReturnType<typeof loadN02>>
 
 // ---------------- 道のり（入口 → 歩く → 鉄道 → 地下街 → 学校）を組み立てて、映像を用意する ----------------
 async function prepare(opt: { school?: string; from?: string } = {}) {
-  const log = (m: string) => status(m);
+  // 読み込みの記録は準備中だけ出す（裏で続く取り直しの記録が、準備のあとに残らないように）
+  const job = ++prepJob;
+  const log = (m: string) => { if (job === prepJob && preparing) status(m); };
+  preparing = true;
   status('データを読み込んでいます…');
   const wide = await loadWide(log);
   const schoolName = opt.school || SCENARIO.school;
@@ -185,6 +189,7 @@ async function prepare(opt: { school?: string; from?: string } = {}) {
   current = { school: schoolName, from };
   showRoute(sc, journey.total, goalSt);
   buildPhaseList();
+  preparing = false;
   status('');
   tNow = 0;
   seekEl.max = String(dur());
@@ -511,6 +516,7 @@ async function generate(school: string, from: string) {
     updateUrl();
     await play(0);
   } catch (e) {
+    preparing = false;
     status(`作れませんでした：${(e as Error).message}`);
   } finally {
     busy = false;
@@ -577,7 +583,7 @@ if (captureMode) {
     $('#hint').hidden = true;
     prepare({ school: ps, from: params.get('from') ?? '' })
       .then(() => status('準備ができました。「▶ 再生」で始まります'))
-      .catch((e) => status(`作れませんでした：${(e as Error).message}`))
+      .catch((e) => { preparing = false; status(`作れませんでした：${(e as Error).message}`); })
       .finally(() => { busy = false; });
   }
   requestAnimationFrame(loop);
