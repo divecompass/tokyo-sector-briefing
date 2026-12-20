@@ -4,6 +4,7 @@
   --cyan-soft: #7df9ff;
   --red: #ff3b30;
   --amber: #f59e0b;
+  --route: #3dff5a;
   --mono: 'Share Tech Mono', 'Noto Sans JP', ui-monospace, monospace;
   --jp: 'Noto Sans JP', system-ui, sans-serif;
 }
@@ -53,15 +54,18 @@ button[disabled] { opacity: 0.4; cursor: default; }
 #credits { margin-top: 8px; font: 11px/1.45 var(--jp); color: rgba(220, 240, 255, 0.92); text-shadow: 0 0 3px #000; pointer-events: auto; }
 
 #lock { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
-#lock .c { position: absolute; width: 12px; height: 12px; border: 2px solid var(--red); }
+#lock { --lc: var(--red); --lt: #ff6b5e; --ls: rgba(255, 200, 190, 0.85); --lg: rgba(255, 59, 48, 0.7); }
+#lock[data-role='school'] { --lc: var(--amber); --lt: #ffb84d; --ls: rgba(255, 220, 170, 0.9); --lg: rgba(245, 158, 11, 0.7); }
+#lock[data-role='route'] { --lc: var(--route); --lt: #8dff9a; --ls: rgba(200, 255, 205, 0.9); --lg: rgba(61, 255, 90, 0.6); }
+#lock .c { position: absolute; width: 12px; height: 12px; border: 2px solid var(--lc); }
 #lock .c1 { left: -34px; top: -34px; border-width: 2px 0 0 2px; }
 #lock .c2 { left: 22px; top: -34px; border-width: 2px 2px 0 0; }
 #lock .c3 { left: -34px; top: 22px; border-width: 0 0 2px 2px; }
 #lock .c4 { left: 22px; top: 22px; border-width: 0 2px 2px 0; }
 #lock { animation: lockpulse 1s ease-in-out infinite; }
-@keyframes lockpulse { 50% { filter: drop-shadow(0 0 6px var(--red)); } }
-.lock-text { position: absolute; left: 44px; top: -36px; white-space: nowrap; color: #ff6b5e; font-size: 13px; text-shadow: 0 0 6px rgba(255, 59, 48, 0.7); }
-#lock-sub { color: rgba(255, 200, 190, 0.85); }
+@keyframes lockpulse { 50% { filter: drop-shadow(0 0 6px var(--lc, var(--red))); } }
+.lock-text { position: absolute; left: 44px; top: -36px; white-space: nowrap; color: var(--lt); font-size: 13px; text-shadow: 0 0 6px var(--lg); }
+#lock-sub { color: var(--ls); }
 
 /* ---- 左のパネル（Google マップの左パネルと同じ並び：検索 → ターゲット → その他）---- */
 :root { --panel-w: 380px; }
@@ -102,9 +106,12 @@ body.playing #btn-play:hover { background: rgba(245, 158, 11, 0.4); }
 body.clean #btn-play { display: none; }
 
 /* 左上の大きなターゲット表示 */
-#hud-target { position: relative; margin: 4px 0 0; padding: 12px 14px 14px 16px; border-left: 3px solid var(--amber); background: linear-gradient(90deg, rgba(245, 158, 11, 0.1), rgba(245, 158, 11, 0) 80%); border-radius: 0 8px 8px 0; }
+#hud-target { --tc: var(--amber); --tg: rgba(245, 158, 11, 0.6); --tb: rgba(245, 158, 11, 0.1); --ts: #ffd38a; }
+#hud-target[data-role='station'] { --tc: var(--red); --tg: rgba(255, 59, 48, 0.6); --tb: rgba(255, 59, 48, 0.1); --ts: #ffb3ab; }
+#hud-target[data-role='route'] { --tc: var(--route); --tg: rgba(61, 255, 90, 0.5); --tb: rgba(61, 255, 90, 0.08); --ts: #b5ffbf; }
+#hud-target { position: relative; margin: 4px 0 0; padding: 12px 14px 14px 16px; border-left: 3px solid var(--tc); background: linear-gradient(90deg, var(--tb), transparent 80%); border-radius: 0 8px 8px 0; }
 #hud-target[hidden] { display: none; }
-#hud-target .tgt-kicker { display: flex; gap: 14px; font: 11px/1.2 var(--mono); letter-spacing: 0.22em; color: var(--amber); text-shadow: 0 0 6px rgba(245, 158, 11, 0.6); }
+#hud-target .tgt-kicker { display: flex; gap: 14px; font: 11px/1.2 var(--mono); letter-spacing: 0.22em; color: var(--tc); text-shadow: 0 0 6px var(--tg); }
 #hud-target .tgt-kicker span:first-child::before { content: '◆ '; animation: tgtblink 1s steps(2) infinite; }
 #hud-target .tgt-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 8px; }
 #tgt-en { font: 30px/1.15 var(--mono); letter-spacing: 0.06em; word-break: break-all; color: #fff; text-shadow: 0 0 10px rgba(0, 240, 255, 0.9), 0 0 26px rgba(0, 240, 255, 0.45); }
@@ -152,7 +159,7 @@ h2 { font-size: 28px; }
 .suggest li small { font-size: 12px; color: rgba(207, 239, 245, 0.65); white-space: nowrap; }
 .suggest li[aria-selected='true'], .suggest li:hover { background: rgba(0, 240, 255, 0.16); }
 .suggest li.empty { color: #ffb4a8; cursor: default; }
-#tgt-sub { margin-top: 6px; font: 700 15px/1.3 var(--jp); color: #ffd38a; text-shadow: 0 0 8px rgba(245, 158, 11, 0.55); }
+#tgt-sub { margin-top: 6px; font: 700 15px/1.3 var(--jp); color: var(--ts); text-shadow: 0 0 8px var(--tg); }
 #tgt-sub[hidden] { display: none; }
 button.primary { background: rgba(0, 240, 255, 0.18); color: #fff; font-size: 16px; min-height: 48px; }
 #download[hidden] { display: none; }

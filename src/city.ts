@@ -393,7 +393,7 @@ export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
       route = new THREE.CatmullRomCurve3(dense.map(([x, z]) => new THREE.Vector3(x, groundAt(x, z), z)), false, 'centripetal');
       const rm = new THREE.Mesh(
         ribbonGeometry([{ pts: densify(plan.path), kind: 'route', depth: 0 }], 9, groundAt, () => true, 2.2),
-        ribbonMaterial(u, '#f59e0b', 1, false, 0.8, !routeOnRoads),
+        ribbonMaterial(u, ROUTE_COLOR, 1, false, 0.8, !routeOnRoads),
       );
       rm.renderOrder = 8;
       routeObjs.push(rm);
@@ -402,7 +402,7 @@ export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
         // 門から校舎までは敷地の中（道のデータが無いので破線）
         const im = new THREE.Mesh(
           ribbonGeometry([{ pts: densify(plan.inside), kind: 'route', depth: 0 }], 6, groundAt, () => true, 2.2),
-          ribbonMaterial(u, '#f59e0b', 0.8, false, 0.8, true),
+          ribbonMaterial(u, ROUTE_COLOR, 0.8, false, 0.8, true),
         );
         im.renderOrder = 8;
         routeObjs.push(im);
@@ -427,7 +427,15 @@ export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
     sPin.position.copy(station);
     markers.push(sRing, sPin);
   }
-  for (const m of markers) { m.renderOrder = 7; group.add(m); }
+  // 目印の柱と円は建物に隠れないよう、奥行きを無視して最後に描く
+  for (const m of markers) {
+    m.traverse((o) => {
+      const mm = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (mm) { mm.depthTest = false; mm.depthWrite = false; }
+      o.renderOrder = 12;
+    });
+    group.add(m);
+  }
 
   heights.sort((a, b) => a - b);
   const p90H = heights.length ? heights[Math.floor(heights.length * 0.9)] : 10;
@@ -540,6 +548,9 @@ function ribbonGeometry(lines: Polyline[], width: number, groundAt: (x: number, 
 }
 
 /** ターゲットピン：細い光柱＋浮遊する逆三角形 */
+/** 通学路の色（学校のオレンジ・駅の赤・道路の青と区別できる緑） */
+export const ROUTE_COLOR = '#3dff5a';
+
 function makePin(u: Uniforms, color = '#ff3b30', scale = 1) {
   const g = new THREE.Group();
   const H = 320 * scale;

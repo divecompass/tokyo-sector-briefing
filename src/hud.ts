@@ -6,11 +6,12 @@ export interface HudState {
   heading: number; // 度
   altNorm: number; // 0..1 高度インジケーター
   depth: number; // m（負=地下）
-  lock: { x: number; y: number; visible: boolean; label: string; sub: string } | null;
+  /** role は色分け用：school=オレンジ（学校の目印）、station=赤（駅の目印）、route=緑（通学路） */
+  lock: { x: number; y: number; visible: boolean; label: string; sub: string; role?: string } | null;
   credits: string[];
   layers: string[];
   /** 左上の大きなターゲット表示。画面中央のロック表示と同じ対象を指す */
-  target: { kicker: string; en: string; ja: string; sub: string; shot: string } | null;
+  target: { kicker: string; en: string; ja: string; sub: string; shot: string; role?: string } | null;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -84,6 +85,7 @@ export class Hud {
         void this.tgt.offsetWidth;
         this.tgt.classList.add('acquire');
       }
+      setRole(this.tgt, s.target.role);
       setText(this.tgtEn, s.target.en);
       setText(this.tgtJa, s.target.ja);
       setText(this.tgtKicker, s.target.kicker);
@@ -99,12 +101,23 @@ export class Hud {
     if (s.lock && s.lock.visible) {
       this.lock.style.display = 'block';
       this.lock.style.transform = `translate(${s.lock.x}px, ${s.lock.y}px)`;
+      setRole(this.lock, s.lock.role);
       setText(this.lockLabel, s.lock.label);
       setText(this.lockSub, s.lock.sub);
     } else this.lock.style.display = 'none';
   }
 }
 
+/** 目印の色（地図上の柱・円・ルートと同じ色） */
+export const LOCK_COLORS: Record<string, { line: string; text: string; sub: string }> = {
+  school: { line: '#f59e0b', text: '#ffb84d', sub: 'rgba(255,220,170,0.9)' },
+  station: { line: '#ff3b30', text: '#ff6b5e', sub: 'rgba(255,200,190,0.85)' },
+  route: { line: '#3dff5a', text: '#8dff9a', sub: 'rgba(200,255,205,0.9)' },
+};
+function setRole(el: HTMLElement, role?: string) {
+  const r = role && LOCK_COLORS[role] ? role : 'station';
+  if (el.dataset.role !== r) el.dataset.role = r;
+}
 function setText(el: HTMLElement, t: string) { if (el.textContent !== t) el.textContent = t; }
 function esc(s: string) { return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
 
@@ -188,16 +201,17 @@ export function drawHud(g: CanvasRenderingContext2D, w: number, h: number, s: Hu
   if (s.lock && s.lock.visible) {
     const { x, y } = s.lock;
     const b = 34 * k, c = 12 * k;
-    g.strokeStyle = '#ff3b30';
+    const lc = LOCK_COLORS[s.lock.role ?? ''] ?? LOCK_COLORS.station;
+    g.strokeStyle = lc.line;
     g.lineWidth = 2 * k;
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
       g.beginPath(); g.moveTo(x + sx * b, y + sy * (b - c)); g.lineTo(x + sx * b, y + sy * b); g.lineTo(x + sx * (b - c), y + sy * b); g.stroke();
     }
     g.font = `${fs}px "Share Tech Mono", "Noto Sans JP", monospace`;
     g.textAlign = 'left';
-    g.fillStyle = '#ff6b5e';
+    g.fillStyle = lc.text;
     g.fillText(s.lock.label, x + b + 8 * k, y - b);
-    g.fillStyle = 'rgba(255,200,190,0.85)';
+    g.fillStyle = lc.sub;
     g.fillText(s.lock.sub, x + b + 8 * k, y - b + lh);
   }
   g.restore();

@@ -495,6 +495,7 @@ function buildHud(shot: Shot | null, local: number): HudState {
       y: ((1 - p.y) / 2) * innerHeight,
       visible,
       label: `TARGET LOCK // ${lastCam.focusLabel}`,
+      role: spec?.school ? lastCam.role : 'station',
       sub: `DIST ${dist.toFixed(0)}m${u.uUnder.value > 0.5 ? '  ANALYSIS COMPLETE' : ''}`,
     };
   }
@@ -518,6 +519,10 @@ function targetFor(spec: AreaSpec, st: City['stats'] | undefined, shot: Shot | n
   const len = st?.routeLength ?? 0;
   const walk = len ? `${Math.round(len)}m・徒歩約${walkMinutes(len)}分` : '';
   const role = mode === 'play' && lastCam ? lastCam.role : 'school';
+  const t = targetBody(role, school, station, st, walk, no);
+  return t ? { ...t, role: role === 'other' ? 'station' : role } : t;
+}
+function targetBody(role: string, school: string, station: string, st: City['stats'] | undefined, walk: string, no: string): HudState['target'] {
   const exit = st?.routeExit ? `${station} ${st.routeExit}` : station;
   const gate = st?.routeGate ? `${school} ${st.routeGate}` : school;
   if (role === 'station') return { kicker: 'TARGET LOCK // STATION', en: station, ja: '', sub: `${st?.routeExit ? st.routeExit + ' から ' : ''}${gate}まで ${walk}`, shot: no };
