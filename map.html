@@ -4,60 +4,81 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TOKYO SCHOOL MAP</title>
-  <meta name="description" content="竹芝から青山学院中等部まで、歩いて・電車に乗って・地下街を歩く道のりを、オープンデータだけで描く SF 作戦ブリーフィング風の映像" />
+  <meta name="description" content="あなたの中学校と出発駅から、歩いて・電車に乗って・駅の地下を抜けて学校へ向かう道のりを、オープンデータだけで描く SF 作戦ブリーフィング風の映像" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/map-Du-UDJzB.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/popmesh-CtGQBCHT.js">
+  <script type="module" crossorigin src="./assets/map-D0XXebkC.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/popmesh-BGvt4pbn.js">
   <link rel="stylesheet" crossorigin href="./assets/popmesh-C8XX0lXt.css">
-  <link rel="stylesheet" crossorigin href="./assets/map-CnPnX-Wy.css">
+  <link rel="stylesheet" crossorigin href="./assets/map-PH4126kH.css">
 </head>
 <body class="map-page">
-  <main id="screen">
-    <canvas id="film" width="1920" height="1080" aria-label="ブリーフィング映像"></canvas>
-  </main>
-
-  <div id="bar" role="toolbar" aria-label="再生の操作">
-    <a id="btn-home" href="./?portal=1" title="サービスを選び直す">← サービス選択</a>
-    <button id="btn-play">▶ 再生</button>
-    <input id="seek" type="range" min="0" value="0" aria-label="再生位置" />
-    <span id="time">0:00</span>
-    <button id="btn-mute">音：オン</button>
-    <button id="btn-share">共有リンク</button>
-    <button id="btn-rec">● 動画書き出し</button>
-    <select id="quality" aria-label="画質">
-      <option value="high">画質：高（1080p）</option>
-      <option value="medium">画質：中（900p）</option>
-      <option value="low">画質：低（720p）</option>
-    </select>
-  </div>
-  <div id="status" role="status" aria-live="polite"></div>
-
-  <section id="intro">
-    <div class="intro-box">
-      <div class="kicker">OPEN DATA × CODE-RENDERED BRIEFING // SCHOOL MAP</div>
-      <h1>TOKYO SCHOOL MAP</h1>
-      <p>ターゲットは <b>青山学院中等部</b>（渋谷）。入口は <b>竹芝</b>。地形・人口・建物・人の動きの4つを重ねて「薄い筋」を探し、海から竹芝に上陸。歩いて大門駅へ、ホームに降りて都営大江戸線（六本木を通過）、青山一丁目で東京メトロ半蔵門線に乗り換えて渋谷へ。駅の地下を上がり、地上を走って学校まで向かう道のりを、日本語字幕つきの「SF 作戦ブリーフィング」風の約113秒の映像にします。すべてオープンデータから、コードで1コマずつ描いています。</p>
-      <div class="intro-actions">
-        <button id="map-demo" class="primary">▶ ブリーフィングを再生</button>
+  <aside id="mpanel" aria-label="検索と情報">
+    <!-- 上：検索 -->
+    <header class="mp-head">
+      <a id="btn-home" href="./?portal=1" title="サービスを選び直す" aria-label="サービス選択にもどる">←</a>
+      <div><div class="kicker">OPEN DATA × CODE-RENDERED BRIEFING // SCHOOL MAP</div><h1>TOKYO SCHOOL MAP</h1></div>
+    </header>
+    <form id="map-form" autocomplete="off">
+      <div class="mp-field">
+        <span class="mp-icon school" aria-hidden="true"></span>
+        <div class="combo">
+          <input id="q-school" type="text" placeholder="あなたの中学校名（入力すると候補が出ます）" aria-label="あなたの中学校名" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-school-list" />
+          <ul id="q-school-list" class="suggest" role="listbox" hidden></ul>
+        </div>
       </div>
-      <p class="note">音が出ます。建物・地下街のデータを読み込むため、最初の表示に十数秒かかることがあります。</p>
-      <p class="note"><a href="./?portal=1">← サービス選択にもどる</a></p>
-    </div>
-  </section>
+      <div class="mp-field">
+        <span class="mp-icon origin" aria-hidden="true"></span>
+        <div class="combo">
+          <input id="q-from" type="text" placeholder="あなたの出発駅（入力すると候補が出ます）" aria-label="あなたの出発駅" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-from-list" />
+          <ul id="q-from-list" class="suggest" role="listbox" hidden></ul>
+        </div>
+      </div>
+      <p class="mp-hint">出発駅が空欄のときは、竹芝（東京湾から上陸）から向かいます。</p>
+      <div class="mp-actions">
+        <button type="submit" id="go" class="primary">ブリーフィングを作る</button>
+        <button type="button" id="map-demo">先行デモ</button>
+      </div>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+    <section id="mp-target" hidden aria-live="polite"></section>
 
-  <section id="endcard" hidden>
-    <div class="intro-box">
-      <div class="kicker">BRIEFING COMPLETE</div>
-      <div class="intro-actions">
-        <button id="end-replay" class="primary">もう一度再生</button>
+    <!-- 真ん中：フェーズ -->
+    <section class="mp-sec" id="mp-phases">
+      <h3>PHASE</h3>
+      <ol id="phase-list"></ol>
+    </section>
+
+    <!-- 下：そのほかの文字と操作 -->
+    <section class="mp-sec mp-rest">
+      <div id="mp-controls" role="toolbar" aria-label="再生の操作">
+        <button id="btn-play">▶ 再生</button>
+        <input id="seek" type="range" min="0" value="0" aria-label="再生位置" />
+        <span id="time">0:00</span>
+        <button id="btn-free" aria-pressed="false">自由カメラ</button>
+        <button id="btn-mute">音：オン</button>
+        <button id="btn-share">共有リンク</button>
+        <button id="btn-rec">● 動画書き出し</button>
+        <select id="quality" aria-label="画質">
+          <option value="high">画質：高（1080p）</option>
+          <option value="medium">画質：中（900p）</option>
+          <option value="low">画質：低（720p）</option>
+        </select>
         <a id="download" hidden>動画をダウンロード</a>
       </div>
-      <h3>データの出典</h3>
-      <ul id="credits-list"></ul>
-    </div>
-  </section>
+      <h3>STATUS</h3><pre id="mp-phase"></pre>
+      <h3>TELEMETRY</h3><pre id="mp-tel"></pre>
+      <h3>WAYPOINTS</h3><ol id="mp-wp"></ol>
+      <h3>LOG</h3><pre id="mp-rx"></pre><pre id="mp-src"></pre>
+      <h3>データの出典</h3><ul id="credits-list"></ul>
+    </section>
+  </aside>
+
+  <main id="screen">
+    <canvas id="film" width="1920" height="1080" aria-label="ブリーフィング映像"></canvas>
+    <div id="hint">左上の検索で中学校と出発駅を選ぶと、そこまでの道のりの映像を作ります。<br />「先行デモ」は竹芝から青山学院中等部まで（約113秒・音が出ます）。</div>
+  </main>
 
 </body>
 </html>
