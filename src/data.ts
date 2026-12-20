@@ -481,7 +481,7 @@ export async function loadGsiRoads(frame: LocalFrame, radius: number, log: Progr
   return all;
 }
 
-async function fetchDemTile(z: number, x: number, y: number, layer: string): Promise<Float32Array> {
+export async function fetchDemTile(z: number, x: number, y: number, layer: string): Promise<Float32Array> {
   const res = await fetch(`https://cyberjapandata.gsi.go.jp/xyz/${layer}/${z}/${x}/${y}.png`);
   if (!res.ok) throw new Error('dem ' + res.status);
   const bmp = await createImageBitmap(await res.blob());

@@ -24,6 +24,8 @@ export interface HudFrame {
   fold: number; // 1=全部表示 0=計器を畳み終えた
   sceneAccents?: number; // 3D 側で使っている強調色の数（通学路など）
   dash?: Dash; dashT?: number;
+  /** 画面左のパネルに計器の文字を出すとき（地図の上には目印と字幕だけ描く） */
+  panel?: boolean;
   chart?: { a: number; rows: { name: string; jp: string; v: number; target?: boolean; top?: boolean }[]; title: string };
 }
 
@@ -123,6 +125,11 @@ export function drawHud(g: CanvasRenderingContext2D, f: HudFrame) {
 
   if (A <= 0) { drawSub(g, f); return; }
   const M = 44;
+  if (f.panel) {
+    drawSub(g, f);
+    if (f.chart && f.chart.a > 0 && !f.dash) drawChart(g, f.chart);
+    return;
+  }
   if (f.dash) {
     // 解析画面：四隅の計器は畳み、出典と字幕だけ残す
     f.src.forEach((s, i) => text(g, s, W / 2, M + 10 + i * 22, 15, PALETTE.dim, 'center', A));
