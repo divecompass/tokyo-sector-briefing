@@ -1,11 +1,16 @@
-# TOKYO SCHOOL ROUTE
+# TOKYO SCHOOL ROUTE / TOKYO SCHOOL MAP
 
-あなたの学校と最寄り駅・通学路を、オープンデータから「ゲーム風」の3D映像にするブラウザアプリです（東京都内）。
+東京の中学校を、オープンデータから 3D 映像にする 2 つのブラウザアプリです（東京都内）。データとコードは共有し、サービスとしては別々に動きます。最初の画面（`index.html`）でどちらを使うか選びます。
+
+| サービス | ページ | 内容 |
+| --- | --- | --- |
+| **TOKYO SCHOOL ROUTE** | `index.html` | あなたの学校と最寄り駅・通学路を「ゲーム風」の 3D 映像にする。自由カメラで動かせる |
+| **TOKYO SCHOOL MAP** | `map.html` | ターゲット「青山学院中等部」（渋谷）へ、入口の竹芝から「歩いて → 電車に乗って → 地下街を歩いて」向かう道のりを、SF 作戦ブリーフィング風の約98秒の映像にする（下記） |
 
 **公開版：https://divecompass.github.io/tokyo-sector-briefing/**
 
-サービス名は `.env` の `VITE_SERVICE_NAME`（見出し・タブ名）、`VITE_SERVICE_SLUG`（書き出しファイル名）、`VITE_SERVICE_KICKER`（見出しの上の小さな行）で決めています。別のサービスを作るときは、この3つを変えます。
-仕様書「Tokyo Sci-Fi Briefing Web App 技術・演出リファレンス仕様書」の Phase 1〜5 を、Vite + TypeScript + three.js で実装しています。
+サービス名は `.env` で決めています。TOKYO SCHOOL ROUTE は `VITE_SERVICE_NAME`（見出し・タブ名）、`VITE_SERVICE_SLUG`（書き出しファイル名）、`VITE_SERVICE_KICKER`（見出しの上の小さな行）、TOKYO SCHOOL MAP は `VITE_MAP_NAME` / `VITE_MAP_SLUG` / `VITE_MAP_KICKER` です。
+TOKYO SCHOOL ROUTE は仕様書「Tokyo Sci-Fi Briefing Web App 技術・演出リファレンス仕様書」の Phase 1〜5 を、Vite + TypeScript + three.js で実装しています。
 
 ## 動かし方
 
@@ -57,6 +62,50 @@ npm run preview    # dist/ を http://localhost:4173 で確認
 - 一度読み込んだ場所はブラウザ内（IndexedDB）に保存し、次からは地図サービスに問い合わせずにすぐ表示します（最新6か所まで。中心が40m以内・同じ半径なら再利用）。
 - OpenStreetMap（道路・地下通路）が混雑して遅いときは、PLATEAU の建物が揃ってから45秒で見切って先に進みます。鉄道は国土数値情報なので影響しません。この場合は保存せず、次回もう一度取りにいきます。
 
+## TOKYO SCHOOL MAP（`map.html`）
+
+オープンデータだけで描く作戦ブリーフィング風の映像です。流れはリファレンスの YouTube 映像（冒頭でターゲットと地区を告げ、「Our entry point: Takeshiba」から入る）に合わせ、ターゲットを **青山学院中等部（渋谷）**、入口を **竹芝** にしています。動画生成 AI は使わず、時刻 t を渡すと 1 フレームが決まる決定的なコード（`src/map/film.ts` の `render(t)`）で全 2,940 フレーム（30fps・98秒）を描きます。HUD もキャンバスの中に描くので、ブラウザの「動画書き出し」と Remotion 書き出しで同じ絵になります。
+
+道のり（`src/map/journey.ts`）：東京湾 → **竹芝**に上陸 → 歩いて **大門駅** → 都営大江戸線（**六本木**を通過）→ **青山一丁目**で東京メトロ半蔵門線に乗り換え → **渋谷駅** → **渋谷の地下街**を歩く → 地上に出て歩いて **青山学院中等部**。線路は国土数値情報 N02 の線をたどり、歩く道は国土地理院の道路中心線で最短経路を探し、地下街は PLATEAU 地下街モデルの床から一番長く歩ける通路を自動で選びます。
+
+| 時間 | フェーズ（左上の表示） | 映すもの |
+| --- | --- | --- |
+| 0〜3秒 | BOOT | タイトル「TARGET: AOYAMA GAKUIN JUNIOR HIGH // SECTOR SHIBUYA」と渋谷・青山の 3D |
+| 3〜10秒 | TARGET | ターゲット宣言。関東の等高線（国土地理院 標高タイルから生成した約80万本）を平野から点灯して、SECTOR SHIBUYA にロック |
+| 10〜20秒 | LAYERS | 人口メッシュの柱（e-Stat）→ 鉄道（N02）→ 中学校 815 校（P29）→ 乗降客数の「熱の山」（S12・見立て）→「OUR ENTRY POINT: TAKESHIBA」 |
+| 20〜25秒 | ENTRY | 東京湾から竹芝へ。竹芝の建物（PLATEAU）が入口から辺 → 面の順に立ち上がる |
+| 25〜34秒 | ON FOOT | 竹芝から大門駅まで歩く（約0.9km）。見立ての群衆の点 |
+| 34〜38秒 | DESCENT | 大門駅で地下へ。真横の断面図に回り込み、手前の地面と建物を切る |
+| 38〜52秒 | TUNNEL RUN | 大江戸線 → 六本木（東京都交通局の公表値 地下42.3m、都営で一番深い駅）→ 青山一丁目で半蔵門線に乗り換え → 渋谷 |
+| 52〜62秒 | SUB-SURFACE | 渋谷の地下街（PLATEAU LOD4）を歩く。遮蔽 + X-Ray の 2 パス |
+| 62〜72秒 | SURFACE RUN | 地上に出て学校まで歩く。FUI → THERMAL → NIGHT のビジョン切替、TARGET LOCK |
+| 72〜84秒 | ANALYSIS | 解析ウィンドウ 15 枚（実際の 3D から撮った 3 アングル、Sobel エッジ、輝度ヒストグラム、パレット、建物高さ、人口レーダー、近い駅の乗降客数、道のりの地表の標高、等高線、点群、人口の熱分布、学校の密度、ID） |
+| 84〜92秒 | EPILOGUE | 23 区の中学校数の比較（渋谷区と最多の区） |
+| 92〜98秒 | SHUTDOWN | 竹芝から学校までの道のり全体を見渡してから、計器 → 建物 → 地面の順に畳んで消灯 |
+
+守っているルール（仕様書の Data Integrity・Visual Design）：
+
+- 上端中央の `■ SRC` に、そのカットで使っているデータの出典を出す。ページ側（終了画面）には日本語の正式な出典表記を出す
+- 時刻データ（時刻表）は使わないので、右上の時計とウェイポイントの時刻は `--:--:--` のまま
+- HUD の数値（線分数・セル数・棟数・点数・距離）はすべてプログラムの実測値
+- 地下鉄の深さは路線ごとの推定で、縦は ×2 強調。推定の深さには数値を出さない。数値を出すのは公表値のある六本木駅（42.3m）だけ
+- 群衆の点と乗降客数の熱の山は「SIM（見立て）」と明記
+- 強調色は橙 `#FF7A26` の 1 色だけで、1 画面 4 か所まで（`hud.ts` の `accent()` が数え、5 か所目からは白で描く）。道のりの帯が 1 か所
+- 文字は英大文字・等幅。説明の板は置かず、文字の背後の地図だけを暗く落とす。地名・学校名などの固有名詞だけ日本語を小さく添える
+- 粒ノイズは 3 フレームに 1 回、走査線は 4 フレームで 1px だけ動かす（動画圧縮で細い線が崩れないように、Recipe 10）
+
+竹芝と渋谷・青山のエリア（`public/data/takeshiba*.json`, `public/data/aoyama*.json`）と、その間の地形（`public/static/dem-journey.json`）は同梱なので、すぐ表示できます。
+
+同梱データの作り方：
+
+```bash
+python3 scripts/build-contours.py public/static/contours-kanto.json            # 国土地理院 標高タイル（z9）→ 等高線
+python3 scripts/build-ridership.py S12-24_NumberOfPassengers.geojson public/static/ridership-s12-tokyo.json  # 国土数値情報 S12
+python3 scripts/build-journey-dem.py public/static/dem-journey.json              # 国土地理院 標高タイル（z14）→ 竹芝〜渋谷の地形
+```
+
+Remotion で書き出すときは、`remotion/` で `npm run audio:map` のあと `npm run render:map`（`SchoolMap` コンポジション）。
+
 ## データと出典
 
 | データ | 取得方法 | 出典表記（画面右下・動画に常時表示） |
@@ -68,6 +117,9 @@ npm run preview    # dist/ を http://localhost:4173 で確認
 | 道路・地下通路・水域 | OpenStreetMap（Overpass API） | © OpenStreetMap contributors |
 | 標高 | 国土地理院 標高タイル（dem5a_png / dem_png） | 出典：国土地理院（標高タイルを加工して作成） |
 | 地名検索 | OSM Nominatim → 国土地理院 住所検索 | — |
+| 等高線（SCHOOL MAP） | 国土地理院 標高タイル（dem_png, z9）から関東の等高線を生成して同梱 | 出典：国土地理院（標高タイルを加工して作成） |
+| 地下鉄の深さ（SCHOOL MAP） | 六本木駅（大江戸線）の 42.3m は東京都交通局の公表値。ほかは路線ごとの推定（数値は出さない） | — |
+| 駅別乗降客数（SCHOOL MAP） | 国土数値情報（駅別乗降客数データ S12、令和6年度版の2023年値）の東京周辺 961 駅を同梱 | 出典：国土数値情報（駅別乗降客数データ）（国土交通省）を加工して作成 |
 
 出典表記は、実際にそのエリアで使ったデータだけを表示します（PLATEAU が読めずに OSM の建物で代用したときは OSM の表記に変わる、など）。
 
@@ -114,9 +166,12 @@ src/cache.ts     取得済みエリアの保存（IndexedDB）
 src/loading.ts   読み込み中の進み具合パネル
 src/hud.ts       四隅HUD・消去不可クレジット・動画用HUD描画
 src/recorder.ts  MediaRecorder による動画書き出し
-src/main.ts      全体の制御・UI・書き出しモード
+src/main.ts      TOKYO SCHOOL ROUTE の制御・UI・書き出しモード（最初のサービス選択もここ）
+src/map/         TOKYO SCHOOL MAP（timeline=9フェーズの時刻表, datasets=広域データ, scene=ジオメトリと素材,
+                 film=render(t)・カメラ・解析ウィンドウ, hud=計器の描画, post=ビジョン/粒ノイズ/CRT, audio=音, main=ページ）
+map.html         TOKYO SCHOOL MAP のページ
 public/data/     デモ5エリアの同梱データ（OSM・標高の JSON、PLATEAU は base64 の .plateau.json / .mall.json）
-public/static/   国土数値情報（鉄道）・e-Stat（人口）の東京都分
+public/static/   国土数値情報（鉄道・学校・駅別乗降客数）・e-Stat（人口）・国土地理院（関東の等高線）
 remotion/        Remotion 書き出しプロジェクト
 ```
 

@@ -1,5 +1,6 @@
 // アプリと同じショット構成から長さを計算する（アプリ側 src/sequence.ts を共有）
 import { DEMO_SHOTS, localShots, type Shot } from '../../src/sequence';
+import { DURATION as MAP_DURATION } from '../../src/map/timeline';
 
 export interface BriefingProps {
   /** アプリの URL（vite preview なら http://localhost:4173/ 、公開版なら GitHub Pages の URL） */
@@ -16,6 +17,8 @@ export interface BriefingProps {
   tlng?: number;
   /** 学校まわりの地下データの段階（1=PLATEAU 地下街あり 2=OSM のみ 3=なし）。アプリの HUD に出る TIER と同じ */
   tier?: 1 | 2 | 3;
+  /** TOKYO SCHOOL MAP を書き出すときは 'map.html'（道のりは竹芝 → 青山学院中等部で固定） */
+  page?: string;
   /** public/ に置いた音声ファイル（npm run audio で作る）。空なら無音 */
   audio?: string;
   [key: string]: unknown;
@@ -27,11 +30,13 @@ export function shotsFor(p: BriefingProps): Shot[] {
 }
 
 export function durationSec(p: BriefingProps): number {
+  if (p.page === 'map.html') return MAP_DURATION;
   return shotsFor(p).reduce((a, s) => a + s.duration, 0);
 }
 
 export function captureQuery(p: BriefingProps): string {
   const q = new URLSearchParams({ capture: '1' });
+  if (p.page === 'map.html') return q.toString();
   if (p.playlist === 'school' && p.slat != null && p.slng != null && p.tlat != null && p.tlng != null) {
     q.set('school', p.school ?? '学校');
     q.set('slat', String(p.slat));

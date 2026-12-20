@@ -1,0 +1,29 @@
+/* TOKYO SCHOOL MAP のページ（映像は 16:9 の 1 枚のキャンバス。HUD もキャンバスの中に描く） */
+body.map-page { background: #000; display: grid; place-items: center; }
+#screen { position: fixed; inset: 0; display: grid; place-items: center; }
+#film { display: block; background: #020305; }
+#bar { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px;
+  background: rgba(2, 3, 5, 0.72); border: 1px solid rgba(216, 228, 238, 0.25); max-width: calc(100vw - 20px); box-sizing: border-box; opacity: 0.25; transition: opacity 0.2s; }
+#bar:hover, #bar:focus-within, body:not(.playing) #bar { opacity: 1; }
+#bar button, #bar select, #bar a { font: 13px var(--jp); color: #d8e4ee; background: rgba(2, 3, 5, 0.8); border: 1px solid rgba(216, 228, 238, 0.35); padding: 6px 10px; min-height: 34px; text-decoration: none; display: inline-flex; align-items: center; }
+#bar #btn-play { min-width: 7em; justify-content: center; font-weight: 700; }
+#seek { width: min(360px, 40vw); accent-color: #ff7a26; }
+#time { font: 13px var(--mono); color: #d8e4ee; min-width: 11em; }
+body.rec #btn-rec { color: #fff; background: rgba(255, 122, 38, 0.45); border-color: #ff7a26; }
+#status { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; font: 13px var(--jp); color: #d8e4ee; text-shadow: 0 0 4px #000; }
+#status:empty { display: none; }
+.map-page .intro-box { border-color: rgba(216, 228, 238, 0.35); box-shadow: none; background: rgba(2, 3, 5, 0.9); }
+.map-page .kicker { color: #9ec3e6; }
+.map-page h1 { color: #d8e4ee; text-shadow: none; }
+.map-page button.primary { color: #fff; border-color: #ff7a26; background: rgba(255, 122, 38, 0.2); }
+#map-form { display: grid; gap: 8px; }
+#map-form .field { display: grid; gap: 4px; font: 13px var(--jp); color: #d8e4ee; }
+#map-form input { flex: 1; min-width: 0; font: 16px var(--jp); color: #e6fbff; background: rgba(2, 3, 5, 0.8); border: 1px solid rgba(216, 228, 238, 0.45); padding: 8px 12px; }
+#map-form button { min-height: 44px; }
+#map-msg { font: 13px var(--jp); color: #ffb08a; }
+#credits-list { margin: 0; padding-left: 1.2em; font: 12px/1.6 var(--jp); color: rgba(216, 228, 238, 0.85); }
+.map-page .intro-box h3 { font: 13px var(--jp); color: #9ec3e6; margin: 16px 0 6px; }
+.map-page a { color: #9ec3e6; }
+body:has(#intro:not([hidden])) #bar, body:has(#endcard:not([hidden])) #bar { display: none; }
+body.capture #bar, body.capture #status, body.capture #intro, body.capture #endcard { display: none !important; }
+body.capture #screen { place-items: start; }

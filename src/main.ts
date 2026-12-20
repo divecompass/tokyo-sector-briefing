@@ -838,6 +838,11 @@ addEventListener('keydown', (e) => {
 // URL パラメータ：?school=&slat=&slng=&station=&tlat=&tlng= で学校と駅、?demo=1 でデモ
 const params = new URLSearchParams(location.search);
 const shared = placesFromParams(params);
+// 初期画面：共有リンク・書き出しで開いたとき以外は、まずサービスを選んでもらう
+const portal = $('#portal');
+portal.hidden = !!shared || params.has('capture') || params.has('demo') || params.has('q');
+$('#portal-route').addEventListener('click', () => { portal.hidden = true; $<HTMLInputElement>('#intro-q').focus(); });
+$('#intro-portal').addEventListener('click', () => { portal.hidden = false; });
 if (shared) {
   for (const c of combos) c.set(shared.school.name);
   showStation(`${shared.station.name}（最寄り駅・自動）`);

@@ -639,7 +639,7 @@ function makePin(u: Uniforms, color = '#ff3b30', scale = 1) {
  * 地下街の床から歩ける経路を作る：いちばん広い階の床を 2m グリッドに塗り、
  * つながった最大の領域の中で最も離れた 2 点を結ぶ（グラフの直径の近似）。
  */
-function buildWalkPath(M: PlateauMesh): { curve: THREE.CatmullRomCurve3; level: number } | null {
+export function buildWalkPath(M: PlateauMesh): { curve: THREE.CatmullRomCurve3; level: number } | null {
   if (!M.type || !M.levels?.length) return null;
   const pos = M.pos, idx = M.idx, type = M.type;
   // 階ごとの床面積（三角形数）で主階を選ぶ

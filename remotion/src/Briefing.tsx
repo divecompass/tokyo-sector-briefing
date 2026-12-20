@@ -10,7 +10,7 @@ export const Briefing: React.FC<BriefingProps> = (props) => {
   const ref = useRef<HTMLIFrameElement>(null);
   const [readyHandle] = useState(() => delayRender('アプリの読み込み待ち', { timeoutInMilliseconds: 10 * 60 * 1000 }));
   const [ready, setReady] = useState(false);
-  const src = `${props.appUrl}?${captureQuery(props)}`;
+  const src = props.page ? `${props.appUrl}${props.page}?${captureQuery(props)}` : `${props.appUrl}?${captureQuery(props)}`;
   const total = durationSec(props);
 
   // 読み込み完了の合図を待つ（届くまで hello を送り続ける）

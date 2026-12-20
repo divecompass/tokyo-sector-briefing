@@ -212,3 +212,21 @@ body.capture #msg { display: none; }
   #loadpanel li .d { grid-column: 2 / 4; grid-row: 2; }
 }
 .st-only[hidden] { display: none !important; }
+
+/* ---- 初期画面：サービスの選択 ---- */
+#portal { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; background: #030712; overflow-y: auto; }
+#portal[hidden] { display: none; }
+.portal-box { width: min(920px, 94vw); padding: 28px; box-sizing: border-box; }
+.portal-box h2 { font: 700 26px/1.3 var(--jp); text-shadow: none; }
+.portal-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 18px 0; }
+.portal-card { display: grid; gap: 10px; align-content: start; text-align: left; padding: 22px; min-height: 180px; color: #e6fbff; text-decoration: none; font: 15px/1.6 var(--jp);
+  background: rgba(3, 12, 28, 0.85); border: 1px solid rgba(0, 240, 255, 0.5); cursor: pointer; }
+.portal-card:hover, .portal-card:focus-visible { background: rgba(0, 240, 255, 0.1); }
+.portal-card.map { border-color: rgba(255, 122, 38, 0.7); }
+.portal-card.map:hover, .portal-card.map:focus-visible { background: rgba(255, 122, 38, 0.1); }
+.pc-name { font: 26px/1.1 var(--mono); color: #fff; }
+.pc-desc { color: #cfeff5; }
+.pc-go { color: var(--cyan-soft); font-size: 13px; }
+.portal-card.map .pc-go { color: #ffb08a; }
+.portal-box .note { font-size: 13px; color: rgba(207, 239, 245, 0.7); }
+button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--cyan-soft); text-decoration: underline; font: inherit; cursor: pointer; }
