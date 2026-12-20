@@ -2,7 +2,7 @@
   "name": "tokyo-briefing-remotion",
   "private": true,
   "type": "module",
-  "description": "TOKYO SECTOR BRIEFING を Remotion でフレーム単位に書き出すプロジェクト",
+  "description": "TOKYO SCHOOL ROUTE を Remotion でフレーム単位に書き出すプロジェクト",
   "scripts": {
     "audio": "tsx scripts/audio.ts",
     "studio": "remotion studio",

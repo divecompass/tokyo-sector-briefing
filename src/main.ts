@@ -13,6 +13,7 @@ import { nearestStation } from './rail';
 import { loadSchools, searchSchools, decideSchool, loadAccess, type School } from './schools';
 import { PRESETS, DEMO_SHOTS, localShots, evalShot, revealAt, walkMinutes, BAR, type AreaSpec, type Place, type Shot, type CamState } from './sequence';
 import { BriefingAudio, encodeWav } from './audio';
+import { SERVICE } from './service';
 import { Hud, type HudState } from './hud';
 import { Recorder } from './recorder';
 import { applyN02 } from './rail';
@@ -782,7 +783,7 @@ async function stopRecording() {
   const a = $<HTMLAnchorElement>('#download');
   const name = playlistKey === 'demo' ? 'tokyo-5-sectors' : (specs.get(playlistKey)?.name ?? 'sector');
   a.href = URL.createObjectURL(blob);
-  a.download = `briefing-${name}.${ext}`;
+  a.download = `${SERVICE.slug}-${name}.${ext}`;
   a.textContent = `動画をダウンロード（${ext.toUpperCase()}・${(blob.size / 1e6).toFixed(1)}MB）`;
   a.hidden = false;
   $('#endcard').hidden = false;
@@ -935,7 +936,7 @@ addEventListener('pointermove', () => {
   pointerTimer = window.setTimeout(() => document.body.classList.remove('pointer-active'), 2500);
 });
 
-log('SYSTEM BOOT // TOKYO SECTOR BRIEFING');
+log(`SYSTEM BOOT // ${SERVICE.name}`);
 log('DATA: PLATEAU 3D TILES + OSM OVERPASS + GSI DEM // CLIENT-SIDE FETCH');
 if (!captureMode) frame();
 

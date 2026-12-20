@@ -1,8 +1,10 @@
-# TOKYO SECTOR BRIEFING
+# TOKYO SCHOOL ROUTE
 
 あなたの学校と最寄り駅・通学路を、オープンデータから「ゲーム風」の3D映像にするブラウザアプリです（東京都内）。
 
 **公開版：https://divecompass.github.io/tokyo-sector-briefing/**
+
+サービス名は `.env` の `VITE_SERVICE_NAME`（見出し・タブ名）、`VITE_SERVICE_SLUG`（書き出しファイル名）、`VITE_SERVICE_KICKER`（見出しの上の小さな行）で決めています。別のサービスを作るときは、この3つを変えます。
 仕様書「Tokyo Sci-Fi Briefing Web App 技術・演出リファレンス仕様書」の Phase 1〜5 を、Vite + TypeScript + three.js で実装しています。
 
 ## 動かし方
