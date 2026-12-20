@@ -53,19 +53,22 @@ button[disabled] { opacity: 0.4; cursor: default; }
 #compass-needle::after { content: ''; position: absolute; left: 50%; top: 10px; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 18px solid var(--red); border-top: 0; }
 #credits { margin-top: 8px; font: 11px/1.45 var(--jp); color: rgba(220, 240, 255, 0.92); text-shadow: 0 0 3px #000; pointer-events: auto; }
 
-#lock { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
-#lock { --lc: var(--red); --lt: #ff6b5e; --ls: rgba(255, 200, 190, 0.85); --lg: rgba(255, 59, 48, 0.7); }
-#lock[data-role='school'] { --lc: var(--amber); --lt: #ffb84d; --ls: rgba(255, 220, 170, 0.9); --lg: rgba(245, 158, 11, 0.7); }
-#lock[data-role='route'] { --lc: var(--route); --lt: #8dff9a; --ls: rgba(200, 255, 205, 0.9); --lg: rgba(61, 255, 90, 0.6); }
-#lock .c { position: absolute; width: 12px; height: 12px; border: 2px solid var(--lc); }
-#lock .c1 { left: -34px; top: -34px; border-width: 2px 0 0 2px; }
-#lock .c2 { left: 22px; top: -34px; border-width: 2px 2px 0 0; }
-#lock .c3 { left: -34px; top: 22px; border-width: 0 0 2px 2px; }
-#lock .c4 { left: 22px; top: 22px; border-width: 0 2px 2px 0; }
-#lock { animation: lockpulse 1s ease-in-out infinite; }
+.lock { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
+.lock { --lc: var(--red); --lt: #ff6b5e; --ls: rgba(255, 200, 190, 0.85); --lg: rgba(255, 59, 48, 0.7); }
+.lock[data-role='school'] { --lc: var(--amber); --lt: #ffb84d; --ls: rgba(255, 220, 170, 0.9); --lg: rgba(245, 158, 11, 0.7); }
+.lock[data-role='route'] { --lc: var(--route); --lt: #8dff9a; --ls: rgba(200, 255, 205, 0.9); --lg: rgba(61, 255, 90, 0.6); }
+.lock .c { position: absolute; width: 12px; height: 12px; border: 2px solid var(--lc); }
+.lock .c1 { left: -34px; top: -34px; border-width: 2px 0 0 2px; }
+.lock .c2 { left: 22px; top: -34px; border-width: 2px 2px 0 0; }
+.lock .c3 { left: -34px; top: 22px; border-width: 0 0 2px 2px; }
+.lock .c4 { left: 22px; top: 22px; border-width: 0 2px 2px 0; }
+.lock { animation: lockpulse 1s ease-in-out infinite; }
 @keyframes lockpulse { 50% { filter: drop-shadow(0 0 6px var(--lc, var(--red))); } }
 .lock-text { position: absolute; left: 44px; top: -36px; white-space: nowrap; color: var(--lt); font-size: 13px; text-shadow: 0 0 6px var(--lg); }
-#lock-sub { color: var(--ls); }
+.lock-sub { color: var(--ls); }
+/* 鉄道・川の名前（線と同じ色で小さく） */
+#tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.tag { position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 11px/1 var(--jp); letter-spacing: 0.04em; color: var(--tc); text-shadow: 0 0 3px #000, 0 0 6px var(--tc); opacity: 0.92; }
 
 /* ---- 左のパネル（Google マップの左パネルと同じ並び：検索 → ターゲット → その他）---- */
 :root { --panel-w: 380px; }
@@ -183,11 +186,11 @@ button.primary { background: rgba(0, 240, 255, 0.18); color: #fff; font-size: 16
   #compass { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #flash.cut, #lock, #hud-target.acquire #tgt-en, #hud-target .tgt-kicker span:first-child::before { animation: none; }
+  #flash.cut, .lock, #hud-target.acquire #tgt-en, #hud-target .tgt-kicker span:first-child::before { animation: none; }
 }
 
 /* 書き出しモード（Remotion）：解像度に合わせて四隅の HUD を拡大 */
-body.capture .corner, body.capture #lock .lock-text, body.capture #panel { zoom: var(--hud-zoom, 1); }
+body.capture .corner, body.capture .lock .lock-text, body.capture .tag, body.capture #panel { zoom: var(--hud-zoom, 1); }
 body.capture #msg { display: none; }
 
 /* 地元エリア読み込みの進み具合 */

@@ -1,4 +1,6 @@
 // 四隅のテレメトリ HUD（DOM）と、動画書き出し用の Canvas 描画
+export interface Lock { x: number; y: number; visible: boolean; label: string; sub: string; role?: string }
+
 export interface HudState {
   tl: string[];
   tr: string[];
@@ -7,7 +9,9 @@ export interface HudState {
   altNorm: number; // 0..1 高度インジケーター
   depth: number; // m（負=地下）
   /** role は色分け用：school=オレンジ（学校の目印）、station=赤（駅の目印）、route=緑（通学路） */
-  lock: { x: number; y: number; visible: boolean; label: string; sub: string; role?: string } | null;
+  locks: Lock[];
+  /** 鉄道・川の名前（画面座標） */
+  tags: { x: number; y: number; text: string; color: string }[];
   credits: string[];
   layers: string[];
   /** 左上の大きなターゲット表示。画面中央のロック表示と同じ対象を指す */
@@ -30,9 +34,9 @@ export class Hud {
   private compass = $('#compass-needle');
   private altBar = $('#alt-fill');
   private altLabel = $('#alt-label');
-  private lock = $('#lock');
-  private lockLabel = $('#lock-label');
-  private lockSub = $('#lock-sub');
+  private locks: HTMLElement[] = [$('#lock')];
+  private tagBox = $('#tags');
+  private tagEls: HTMLElement[] = [];
   private logEl = $('#log');
   private logLines: string[] = [];
   private creditLines: string[] = [];
@@ -98,13 +102,36 @@ export class Hud {
     this.compass.style.transform = `rotate(${-s.heading}deg)`;
     this.altBar.style.height = `${Math.round(Math.min(Math.max(s.altNorm, 0), 1) * 100)}%`;
     setText(this.altLabel, s.depth < 0 ? `DEPTH ${s.depth.toFixed(0)}m` : `ALT ${s.depth.toFixed(0)}m`);
-    if (s.lock && s.lock.visible) {
-      this.lock.style.display = 'block';
-      this.lock.style.transform = `translate(${s.lock.x}px, ${s.lock.y}px)`;
-      setRole(this.lock, s.lock.role);
-      setText(this.lockLabel, s.lock.label);
-      setText(this.lockSub, s.lock.sub);
-    } else this.lock.style.display = 'none';
+    const shown = s.locks.filter((l) => l.visible);
+    while (this.locks.length < shown.length) {
+      const el = this.locks[0].cloneNode(true) as HTMLElement;
+      el.removeAttribute('id');
+      this.locks[0].after(el);
+      this.locks.push(el);
+    }
+    this.locks.forEach((el, i) => {
+      const l = shown[i];
+      if (!l) { el.style.display = 'none'; return; }
+      el.style.display = 'block';
+      el.style.transform = `translate(${l.x}px, ${l.y}px)`;
+      setRole(el, l.role);
+      setText(el.querySelector('.lock-label') as HTMLElement, l.label);
+      setText(el.querySelector('.lock-sub') as HTMLElement, l.sub);
+    });
+    while (this.tagEls.length < s.tags.length) {
+      const el = document.createElement('div');
+      el.className = 'tag';
+      this.tagBox.appendChild(el);
+      this.tagEls.push(el);
+    }
+    this.tagEls.forEach((el, i) => {
+      const t = s.tags[i];
+      if (!t) { el.style.display = 'none'; return; }
+      el.style.display = 'block';
+      el.style.transform = `translate(${Math.round(t.x)}px, ${Math.round(t.y)}px) translate(-50%, -50%)`;
+      if (el.style.getPropertyValue('--tc') !== t.color) el.style.setProperty('--tc', t.color);
+      setText(el, t.text);
+    });
   }
 }
 
@@ -197,11 +224,23 @@ export function drawHud(g: CanvasRenderingContext2D, w: number, h: number, s: Hu
   g.shadowBlur = 0;
   g.fillStyle = 'rgba(220,240,255,0.92)';
   s.credits.forEach((l, i) => g.fillText(l, w - pad, h - pad - (s.credits.length - i) * cfs * 1.4));
+  // 鉄道・川の名前
+  g.font = `600 ${Math.round(11 * k)}px "Noto Sans JP", sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (const t of s.tags) {
+    g.shadowColor = '#000'; g.shadowBlur = 4 * k;
+    g.fillStyle = t.color;
+    g.fillText(t.text, t.x, t.y);
+  }
+  g.textBaseline = 'top';
+  g.shadowBlur = 6 * k;
   // ターゲットロック
-  if (s.lock && s.lock.visible) {
-    const { x, y } = s.lock;
+  for (const lk of s.locks) {
+    if (!lk.visible) continue;
+    const { x, y } = lk;
     const b = 34 * k, c = 12 * k;
-    const lc = LOCK_COLORS[s.lock.role ?? ''] ?? LOCK_COLORS.station;
+    const lc = LOCK_COLORS[lk.role ?? ''] ?? LOCK_COLORS.station;
     g.strokeStyle = lc.line;
     g.lineWidth = 2 * k;
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
@@ -210,9 +249,9 @@ export function drawHud(g: CanvasRenderingContext2D, w: number, h: number, s: Hu
     g.font = `${fs}px "Share Tech Mono", "Noto Sans JP", monospace`;
     g.textAlign = 'left';
     g.fillStyle = lc.text;
-    g.fillText(s.lock.label, x + b + 8 * k, y - b);
+    g.fillText(lk.label, x + b + 8 * k, y - b);
     g.fillStyle = lc.sub;
-    g.fillText(s.lock.sub, x + b + 8 * k, y - b + lh);
+    g.fillText(lk.sub, x + b + 8 * k, y - b + lh);
   }
   g.restore();
 }

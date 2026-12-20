@@ -50,6 +50,10 @@ export interface City {
   data: AreaData;
   groundAt: (x: number, z: number) => number;
   target: THREE.Vector3; // ブリーフィングのターゲット座標
+  /** 学校モードの学校・駅の位置（自由カメラでも TARGET LOCK を出す） */
+  pois: { school: THREE.Vector3 | null; station: THREE.Vector3 | null };
+  /** 鉄道・川の名前を出す位置（線の上の 1 点） */
+  labels: { text: string; color: string; pos: THREE.Vector3; kind: 'rail' | 'water' }[];
   sectionPlane: THREE.Mesh | null;
   edges: THREE.LineSegments;
   points: THREE.Points;
@@ -487,8 +491,11 @@ export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
     g.setDrawRange(0, frac >= 1 ? Infinity : Math.max(2, Math.floor(n * frac) * 2));
   };
 
+  const labels = lineLabels(data, groundAt, R, [target, ...(station ? [station] : [])]);
+
   return {
     group, layers, stats, data, groundAt, target, sectionPlane, edges, points, setEdgeFraction,
+    pois: { school: school, station: poi.school ? station : null }, labels,
     dispose() {
       group.traverse((o) => {
         const m = o as THREE.Mesh;
@@ -548,6 +555,67 @@ function ribbonGeometry(lines: Polyline[], width: number, groundAt: (x: number, 
 }
 
 /** ターゲットピン：細い光柱＋浮遊する逆三角形 */
+/** 文字を暗い背景で読めるように、線の色を少し明るくする */
+function labelColor(c: string) {
+  const col = new THREE.Color(c);
+  const hsl = { h: 0, s: 0, l: 0 };
+  col.getHSL(hsl);
+  col.setHSL(hsl.h, Math.min(1, hsl.s), Math.max(hsl.l, 0.66));
+  return '#' + col.getHexString();
+}
+
+/**
+ * 鉄道・川の名前を置く位置。同じ名前の線ごとに 1 か所、
+ * 中心に近い場所（ただし学校・駅の目印から 140m 以上離す）を選ぶ
+ */
+function lineLabels(data: AreaData, groundAt: (x: number, z: number) => number, R: number, avoid: THREE.Vector3[]): City['labels'] {
+  const out: City['labels'] = [];
+  const groups = new Map<string, { kind: 'rail' | 'water'; color: string; lines: Polyline[] }>();
+  for (const r of data.rails) {
+    if (!r.name) continue;
+    const g = groups.get(r.name) ?? { kind: 'rail' as const, color: labelColor(r.color ?? '#ff2bd6'), lines: [] };
+    g.lines.push(r); groups.set(r.name, g);
+  }
+  for (const w of data.water) {
+    if (!w.name) continue;
+    const g = groups.get(w.name) ?? { kind: 'water' as const, color: labelColor('#3b82f6'), lines: [] };
+    g.lines.push(w); groups.set(w.name, g);
+  }
+  const placed: THREE.Vector3[] = [];
+  for (const [name, g] of groups) {
+    let best: [number, number] | null = null, bestD = Infinity;
+    for (const l of g.lines) for (let i = 1; i < l.pts.length; i++) {
+      const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 25));
+      for (let k = 0; k <= n; k++) {
+        const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
+        if (Math.abs(x) > R * 0.85 || Math.abs(z) > R * 0.85) continue;
+        if (avoid.some((a) => Math.hypot(a.x - x, a.z - z) < 140)) continue;
+        if (placed.some((a) => Math.hypot(a.x - x, a.z - z) < 120)) continue;
+        const d = Math.hypot(x, z);
+        if (d < bestD) { bestD = d; best = [x, z]; }
+      }
+    }
+    if (!best) continue;
+    const pos = new THREE.Vector3(best[0], groundAt(best[0], best[1]) + 12, best[1]);
+    placed.push(pos);
+    out.push({ text: shortName(name), color: g.color, pos, kind: g.kind });
+  }
+  return out;
+}
+/** 「小田急電鉄 小田原線」→「小田急小田原線」のように短くする */
+function shortName(n: string) {
+  return n
+    .replace(/^東日本旅客鉄道\s*/, 'JR ')
+    .replace(/^東海旅客鉄道\s*/, 'JR ')
+    .replace(/^(小田急|京王|東急|西武|東武|京急|京成)(電鉄|電鉄株式会社)?\s*/, '$1')
+    .replace(/^京浜急行電鉄\s*/, '京急')
+    .replace(/^東京地下鉄\s*/, '東京メトロ ')
+    .replace(/^東京都\s*/, '都営 ')
+    .replace(/^(京王|東急|西武|東武|京急|京成|小田急)\1/, '$1')
+    .trim();
+}
+
 /** 通学路の色（学校のオレンジ・駅の赤・道路の青と区別できる緑） */
 export const ROUTE_COLOR = '#3dff5a';
 

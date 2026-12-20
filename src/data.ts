@@ -333,7 +333,7 @@ out geom qt;`;
       continue;
     }
     if (t.natural === 'water' || t.waterway) {
-      for (const g of geoms) water.push({ pts: proj(g), kind: t.waterway || 'water', depth: 0 });
+      for (const g of geoms) water.push({ pts: proj(g), kind: t.waterway || 'water', depth: 0, name: t.name });
     }
   }
 

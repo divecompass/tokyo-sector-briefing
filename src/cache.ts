@@ -6,7 +6,7 @@ import { packPlateau, unpackPlateau } from './plateau';
 const DB = 'tokyo-briefing';
 const STORE = 'areas';
 const MAX = 6;
-const VERSION = 2; // データ形式を変えたら上げる（古いキャッシュは使わない）
+const VERSION = 3; // データ形式を変えたら上げる（古いキャッシュは使わない）
 
 interface Rec { key: string; v: number; lat: number; lng: number; radius: number; savedAt: number; usedAt: number; json: string; plateau?: ArrayBuffer; mall?: ArrayBuffer }
 

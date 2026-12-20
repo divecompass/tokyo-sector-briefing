@@ -485,19 +485,43 @@ function buildHud(shot: Shot | null, local: number): HudState {
     u.uUnder.value > 0.05 ? `DEPTH: ${depth}m` : `SCAN R ${Math.max(0, u.uScanRadius.value).toFixed(0)}m`,
   ];
 
-  let lock: HudState['lock'] = null;
+  const locks: HudState['locks'] = [];
+  const toScreen = (v: THREE.Vector3) => {
+    const p = v.clone().project(camera);
+    return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight, on: p.z < 1 && Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.85 };
+  };
   if (c && lastCam && mode === 'play') {
-    const p = lastCam.focus.clone().project(camera);
-    const visible = p.z < 1 && Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.85 && local > 0.6;
+    const p = toScreen(lastCam.focus);
     const dist = camera.position.distanceTo(lastCam.focus);
-    lock = {
-      x: ((p.x + 1) / 2) * innerWidth,
-      y: ((1 - p.y) / 2) * innerHeight,
-      visible,
+    locks.push({
+      x: p.x, y: p.y,
+      visible: p.on && local > 0.6,
       label: `TARGET LOCK // ${lastCam.focusLabel}`,
       role: spec?.school ? lastCam.role : 'station',
       sub: `DIST ${dist.toFixed(0)}m${u.uUnder.value > 0.5 ? '  ANALYSIS COMPLETE' : ''}`,
-    };
+    });
+  } else if (c && spec?.school && (mode === 'free' || mode === 'done')) {
+    // 自由カメラ：学校と駅の両方に TARGET LOCK を出したままにする
+    const both: [THREE.Vector3 | null, string, string][] = [
+      [c.pois.station, 'station', `STATION // ${c.stats.stationName || spec.station?.name || ''}`],
+      [c.pois.school, 'school', `SCHOOL // ${spec.school.name}`],
+    ];
+    for (const [v, role, label] of both) {
+      if (!v) continue;
+      const p = toScreen(v);
+      locks.push({ x: p.x, y: p.y, visible: p.on, role, label: `TARGET LOCK // ${label}`, sub: `DIST ${camera.position.distanceTo(v).toFixed(0)}m` });
+    }
+  }
+  // 鉄道・川の名前（線と同じ色で小さく）。地下に潜っている間と、鉄道を消しているときは出さない
+  const tags: HudState['tags'] = [];
+  if (c && (mode === 'play' || mode === 'free' || mode === 'done') && u.uUnder.value < 0.5) {
+    for (const l of c.labels) {
+      if (l.kind === 'rail' && !layerOn.rail) continue;
+      const p = toScreen(l.pos);
+      if (!p.on || camera.position.distanceTo(l.pos) > 2600) continue;
+      if (locks.some((k) => k.visible && Math.abs(k.x - p.x) < 60 && Math.abs(k.y - p.y) < 50)) continue;
+      tags.push({ x: p.x, y: p.y, text: l.text, color: l.color });
+    }
   }
   const layers = Object.entries(layerOn).map(([k, v]) => `${v ? '■' : '□'}${k.toUpperCase()}`);
   layers.push(`Q:${QUALITY_LABEL[qLevel]}`);
@@ -505,7 +529,7 @@ function buildHud(shot: Shot | null, local: number): HudState {
     tl, tr, br, heading,
     altNorm: Math.max(0, camera.position.y) / 2500,
     depth: u.uUnder.value > 0.05 ? depth : camera.position.y,
-    lock, credits: credits(), layers,
+    locks, tags, credits: credits(), layers,
     target: spec ? targetFor(spec, st, shot) : null,
   };
 }
