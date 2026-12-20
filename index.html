@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TOKYO SECTOR BRIEFING</title>
-  <meta name="claude:search" content="東京の街をオープンデータから SF 監視ブリーフィング風の 3D 映像にするブラウザアプリ。新宿・歌舞伎町・銀座・浅草・渋谷を巡るデモを再生し、レイヤー切替や自由カメラ、動画書き出しができる。暗い背景にシアンの発光ワイヤーフレームと四隅のテレメトリ HUD が重なる、戦術マップ風の見た目。" />
-  <meta name="description" content="あなたの中学校と最寄り駅を、オープンデータから SF 監視ブリーフィング風の 3D 映像にするブラウザアプリ（東京都内）" />
+  <meta name="claude:search" content="あなたの学校と最寄り駅・通学路を、オープンデータからゲーム風の 3D 映像にするブラウザアプリ（東京都内）。東京モデルケースの先行デモ（新宿・歌舞伎町・銀座・浅草・渋谷）も再生でき、レイヤー切替や自由カメラ、動画書き出しができる。暗い背景にシアンの発光ワイヤーフレームと四隅のテレメトリ HUD が重なる、戦術マップ風の見た目。" />
+  <meta name="description" content="あなたの学校と最寄り駅・通学路を、オープンデータからゲーム風の 3D 映像にするブラウザアプリ（東京都内）" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
@@ -57,14 +57,14 @@
     <div id="topbar">
       <form id="search" autocomplete="off">
         <div class="combo">
-          <input id="q" name="school" type="text" placeholder="中学校名（例：成城学園中学校）" aria-label="あなたの中学校名" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-list" />
+          <input id="q" name="school" type="text" placeholder="中学校名（例：〇〇中学校）" aria-label="あなたの中学校名" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-list" />
           <ul id="q-list" class="suggest" role="listbox" hidden></ul>
         </div>
-        <output id="q-station" class="station-auto" aria-label="最寄り駅（自動）">最寄り駅：自動</output>
+        <output id="q-station" class="station-auto" aria-label="最寄り駅（自動）"><span class="rs-icon origin" aria-hidden="true"></span><span class="st-text">最寄り駅：自動</span></output>
         <button type="submit" id="go">生成</button>
       </form>
       <div id="controls">
-        <button id="btn-demo" title="新宿→歌舞伎町→銀座→浅草→渋谷">東京5エリア デモ</button>
+        <button id="btn-demo" title="東京モデルケース：新宿→歌舞伎町→銀座→浅草→渋谷">先行デモ</button>
         <button id="btn-play">▶ 再生</button>
         <button id="btn-free" aria-pressed="false">自由カメラ</button>
         <button id="btn-share">共有リンク</button>
@@ -85,16 +85,21 @@
     <div class="intro-box">
       <div class="kicker">OPEN DATA × THREE.JS // SECTOR BRIEFING SYSTEM</div>
       <h1>TOKYO SECTOR BRIEFING</h1>
-      <p>あなたの中学校名を入れると、最寄り駅を自動で見つけて、学校・駅・通学路をオープンデータから SF 監視ブリーフィング風の 3D 映像にします（東京都内）。</p>
+      <p>あなたの学校を入れると、最寄り駅を自動で見つけて、学校・駅・通学路をオープンデータからゲーム風の 3D 映像にします。<br /><span class="area-note">（東京都内）</span></p>
       <div class="intro-actions">
-        <button id="intro-demo" class="primary">▶ 東京5エリアのデモを見る</button>
+        <button id="intro-demo" class="primary">▶ 東京モデルケースの先行デモ</button>
         <form id="intro-search">
           <label class="field" for="intro-q"><span>あなたの中学校名 <small>（入力すると候補が出ます）</small></span></label>
-          <div class="combo">
-            <input id="intro-q" type="text" placeholder="例：成城学園中学校" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="intro-list" />
-            <ul id="intro-list" class="suggest" role="listbox" hidden></ul>
+          <div class="route-stack">
+            <div class="rs-row"><span class="rs-icon origin" aria-hidden="true"></span><output id="intro-station" class="station-auto">最寄り駅（学校を選ぶと自動で決まります）</output></div>
+            <div class="rs-dots" aria-hidden="true"></div>
+            <div class="rs-row"><span class="rs-icon dest" aria-hidden="true"></span>
+              <div class="combo">
+                <input id="intro-q" type="text" placeholder="例：〇〇中学校" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="intro-list" />
+                <ul id="intro-list" class="suggest" role="listbox" hidden></ul>
+              </div>
+            </div>
           </div>
-          <output id="intro-station" class="station-auto">最寄り駅：学校を選ぶと自動で決まります</output>
           <button type="submit">この中学校で生成</button>
         </form>
       </div>

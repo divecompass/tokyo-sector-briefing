@@ -63,3 +63,18 @@ export function decideSchool(hits: SchoolHit[]): SchoolHit | null {
   if (a.score >= 95 && b.score < a.score) return a;
   return null;
 }
+
+/** 学校ごとに登録した道順（school-access.json）。学校の公式案内などで確かめたものだけ */
+export interface SchoolAccess {
+  station: string;
+  source: string;
+  points: Array<{ role?: 'exit' | 'gate'; name: string; lat: number; lng: number; bridge?: boolean }>;
+}
+let accessCache: Promise<Record<string, SchoolAccess>> | null = null;
+export function loadAccess(name: string): Promise<SchoolAccess | null> {
+  accessCache ??= fetch(new URL('./static/school-access.json', document.baseURI))
+    .then((r) => (r.ok ? r.json() : { schools: {} }))
+    .then((j: { schools: Record<string, SchoolAccess> }) => j.schools)
+    .catch(() => ({}));
+  return accessCache.then((m) => m[name] ?? null);
+}

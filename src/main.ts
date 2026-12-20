@@ -10,7 +10,7 @@ import { packPlateau, loadPlateau, loadUnderground, type PlateauMesh } from './p
 import { buildCity, type City } from './city';
 import { fmtLat, fmtLng } from './geo';
 import { nearestStation } from './rail';
-import { loadSchools, searchSchools, decideSchool, type School } from './schools';
+import { loadSchools, searchSchools, decideSchool, loadAccess, type School } from './schools';
 import { PRESETS, DEMO_SHOTS, localShots, evalShot, revealAt, walkMinutes, BAR, type AreaSpec, type Place, type Shot, type CamState } from './sequence';
 import { BriefingAudio, encodeWav } from './audio';
 import { Hud, type HudState } from './hud';
@@ -136,7 +136,8 @@ function ensureCity(key: string): Promise<City> {
     try { data.pop = await loadPopCells(data.frame, data.radius); lg(`E-STAT ${data.pop.length} MESH`); } catch (e) { lg(`E-STAT SKIP: ${(e as Error).message}`); }
     // 学校と駅は、検索で決めた位置をそのまま 3D 上の目印にする（画面の表示と必ず一致させる）
     const pt = (p: Place) => { const [x, z] = data!.frame.project(p.lat, p.lng); return { x, z, name: p.name }; };
-    const city = buildCity(data, u, spec.school ? { school: pt(spec.school), station: spec.station ? pt(spec.station) : undefined } : {});
+    const access = spec.access ? { source: spec.access.source, points: spec.access.points.map((p) => ({ ...p, ...pt(p) })) } : null;
+    const city = buildCity(data, u, spec.school ? { school: pt(spec.school), station: spec.station ? pt(spec.station) : undefined, access } : {});
     city.group.visible = false;
     scene.add(city.group);
     applyLayers(city);
@@ -438,6 +439,7 @@ function buildHud(shot: Shot | null, local: number): HudState {
     `SHOT: ${shot ? `${shots.indexOf(shot) + 1}/${shots.length} ${shot.label}` : mode === 'free' ? 'FREE CAMERA' : '---'}`,
   ];
   if (st) tl.push(`STRUCT: ${st.count}  MAX.H: ${st.maxH.toFixed(0)}m  DENS: ${st.density.toFixed(0)}/km²`);
+  if (st?.school) tl.push(`ROUTE: ${st.routeSource ? st.routeSource : 'OSM・国土地理院の道から自動計算'}`);
 
   const tr = [
     `LAT ${ll ? fmtLat(ll.lat) : '---'}`,
@@ -528,7 +530,8 @@ async function stationFor(school: Place): Promise<Place & { lines: string[]; dis
 }
 
 function showStation(text: string) {
-  for (const id of ['#q-station', '#intro-station']) $(id).textContent = text;
+  $('#intro-station').textContent = text;
+  $('#q-station .st-text').textContent = text;
 }
 
 /** 中学校（一覧から決まったもの）で生成。preset は共有リンクから */
@@ -551,9 +554,11 @@ async function runSchool(pick: School | null, preset?: { school: Place; station:
     const d = Math.hypot((school.lat - station.lat) * 111000, (school.lng - station.lng) * 91000);
     if (d > 2600) throw new Error(`${school.name}から一番近い駅（${station.name}）まで約${(d / 1000).toFixed(1)}km あり、歩ける範囲に駅がありません`);
     const spec = schoolSpec(school, station);
+    spec.access = await loadAccess(school.name);
+    if (spec.access) log(`ACCESS // ${spec.access.source}`);
     specs.set(spec.key, spec);
     for (const c of combos) c.set(school.name);
-    showStation(`最寄り駅：${station.name}（自動）`);
+    showStation(`${station.name}（最寄り駅・自動）`);
     panel.setName(`${school.name} ／ 最寄り駅 ${station.name}（範囲 半径${spec.radius}m）`);
     panelKey = spec.key;
     const c = cities.get(spec.key) ?? (await ensureCity(spec.key));
@@ -622,9 +627,9 @@ class SchoolCombo {
   private async choose(s: School, go: boolean) {
     this.picked = s;
     for (const c of combos) { c.input.value = s.n; c.picked = s; c.close(); }
-    showStation('最寄り駅：探しています…');
+    showStation('最寄り駅を探しています…');
     const st = await stationFor({ lat: s.c[1], lng: s.c[0], name: s.n }).catch(() => null);
-    if (this.picked === s) showStation(st ? `最寄り駅：${st.name}（自動）` : '最寄り駅：見つかりません');
+    if (this.picked === s) showStation(st ? `${st.name}（最寄り駅・自動）` : '最寄り駅が見つかりません');
     if (go) this.onSubmit(s);
   }
   /** 生成ボタン：選んだ学校、なければ入力から 1 校に決まればその学校。決まらなければ候補を出す */
@@ -783,7 +788,7 @@ const params = new URLSearchParams(location.search);
 const shared = placesFromParams(params);
 if (shared) {
   for (const c of combos) c.set(shared.school.name);
-  showStation(`最寄り駅：${shared.station.name}（自動）`);
+  showStation(`${shared.station.name}（最寄り駅・自動）`);
   // 音声の自動再生制限があるため、ボタン押下で開始
   $('#intro-demo').textContent = `▶ ${shared.school.name} のブリーフィングを再生`;
   $('#intro-demo').replaceWith($('#intro-demo').cloneNode(true));
@@ -801,6 +806,7 @@ async function prepareCapture(p: URLSearchParams): Promise<number> {
   const places = placesFromParams(p);
   if (places) {
     const spec = schoolSpec(places.school, places.station);
+    spec.access = await loadAccess(places.school.name);
     specs.set(spec.key, spec);
     key = spec.key;
     const c = await ensureCity(key);

@@ -11,6 +11,8 @@ export interface RoutePlan {
   gate: { x: number; z: number; name: string; main: boolean; estimated: boolean } | null;
   /** 門から校舎（学校の点）まで、敷地の中を歩く部分 */
   inside: XZ[] | null;
+  /** 道順の出典（登録済みの道順を使ったとき） */
+  source?: string;
 }
 
 const NO_WALK = /^(motorway|trunk|motorway_link|trunk_link)$/;
@@ -79,6 +81,20 @@ class Graph {
           if (d < bd) { bd = d; bi = i; }
         }
     return bi >= 0 && bd <= maxD ? { i: bi, d: bd } : null;
+  }
+  /** a から b までの道沿いの最短経路（両端は snap m 以内の道の点につなぐ）。つながらなければ null */
+  shortest(a: XZ, b: XZ, snap: number): XZ[] | null {
+    const s = this.nearest(a, snap), t = this.nearest(b, snap);
+    if (!s || !t) return null;
+    const { dist, prev } = this.dijkstra(s.i, new Set([t.i]));
+    if (!isFinite(dist[t.i])) return null;
+    const out: XZ[] = [b];
+    for (let k = t.i; k >= 0; k = prev[k]) out.push(this.nodes[k]);
+    out.push(a);
+    out.reverse();
+    // 道のりが直線の 3 倍を超える大回りは信用しない
+    if (len(out) > 3 * Math.hypot(b[0] - a[0], b[1] - a[1]) + 150) return null;
+    return out;
   }
   /** start からの最短距離（ダイクストラ）。targets が全部決まったら打ち切る */
   dijkstra(start: number, targets: Set<number>) {
@@ -161,21 +177,46 @@ function gateCandidates(data: AreaData, sc: XZ) {
   return { area, gates: main.length ? main : gates.filter((g) => g.kind === 'gate').length ? gates.filter((g) => g.kind === 'gate') : gates };
 }
 
-/** 学校の公式サイトなどで確かめた出口・門（あれば OSM より優先） */
-export interface Access { exit?: { x: number; z: number; name: string }; gate?: { x: number; z: number; name: string } }
+/** 学校の公式案内などで確かめた道順（ローカル座標）。あれば OSM より優先 */
+export interface AccessPoint { x: number; z: number; name: string; role?: 'exit' | 'gate'; bridge?: boolean }
+export interface Access { points: AccessPoint[]; source: string }
 
-export function planRoute(data: AreaData, station: XZ, school: XZ, access?: Access): RoutePlan {
+/** 登録済みの道順：点から点へ歩ける道でつなぐ（bridge の区間は歩道橋として直線）。門から校舎までは構内の道 */
+function plannedRoute(g: Graph, a: Access, school: XZ): RoutePlan | null {
+  const pts = a.points;
+  const exit = pts.find((p) => p.role === 'exit') ?? pts[0];
+  const gate = [...pts].reverse().find((p) => p.role === 'gate') ?? pts[pts.length - 1];
+  const path: XZ[] = [[pts[0].x, pts[0].z]];
+  for (let i = 1; i < pts.length; i++) {
+    const A: XZ = [pts[i - 1].x, pts[i - 1].z], B: XZ = [pts[i].x, pts[i].z];
+    // 登録した点どうしは近いので、道沿いの経路が直線より 25% 以上長ければ（中央線への吸着で
+    // 行ったり来たりしている）直線でつなぐ。歩道橋（bridge）は直線で渡る
+    const seg = pts[i].bridge ? null : g.shortest(A, B, 40);
+    const straight = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    path.push(...(seg && len(seg) <= straight * 1.25 + 10 ? seg.slice(1) : [B]));
+  }
+  const viaRoads = g.shortest([gate.x, gate.z], school, 60);
+  const direct = Math.hypot(school[0] - gate.x, school[1] - gate.z);
+  const inside = viaRoads && len(viaRoads) <= direct * 1.6 + 20 ? viaRoads : null;
+  return {
+    path, onRoads: true,
+    exit: { x: exit.x, z: exit.z, name: exit.name },
+    gate: { x: gate.x, z: gate.z, name: gate.name, main: true, estimated: false },
+    inside: Math.hypot(school[0] - gate.x, school[1] - gate.z) > 15 ? inside ?? [[gate.x, gate.z], school] : null,
+    source: a.source,
+  };
+}
+
+export function planRoute(data: AreaData, station: XZ, school: XZ, access?: Access | null): RoutePlan {
+  const g = new Graph(data);
+  if (access?.points.length) { const r = plannedRoute(g, access, school); if (r) return r; }
   const es = data.entrances ?? [];
   const exits = exitCandidates(es, station);
   const { area, gates } = gateCandidates(data, school);
-  const g = new Graph(data);
   type End = { p: XZ; e: Entrance | null; est?: boolean };
-  const from: End[] = access?.exit
-    ? [{ p: [access.exit.x, access.exit.z], e: { x: access.exit.x, z: access.exit.z, kind: 'exit', name: access.exit.name } }]
-    : exits.length ? exits.map((e) => ({ p: [e.x, e.z] as XZ, e })) : [{ p: station, e: null }];
+  const from: End[] = exits.length ? exits.map((e) => ({ p: [e.x, e.z] as XZ, e })) : [{ p: station, e: null }];
   let to: End[];
-  if (access?.gate) to = [{ p: [access.gate.x, access.gate.z], e: { x: access.gate.x, z: access.gate.z, kind: 'gate', name: access.gate.name, main: true } }];
-  else if (gates.some((e) => e.main)) to = gates.filter((e) => e.main).map((e) => ({ p: [e.x, e.z] as XZ, e }));
+  if (gates.some((e) => e.main)) to = gates.filter((e) => e.main).map((e) => ({ p: [e.x, e.z] as XZ, e }));
   else {
     // 正門が分からない学校：登録された門と、敷地の縁で道に接する点（推定）を候補にし、
     // 「駅からの道のり＋門から校舎まで」が一番短いところを入口とみなす
@@ -215,6 +256,6 @@ export function planRoute(data: AreaData, station: XZ, school: XZ, access?: Acce
   const f = ok ? best!.f : from[0], t = ok ? best!.t : to[0];
   const exit = f.e ? { x: f.p[0], z: f.p[1], name: f.e.name ? (/口$/.test(f.e.name) ? f.e.name : f.e.name + '出口') : '出口' } : null;
   const gate = t.e && (ok || !t.est) ? { x: t.p[0], z: t.p[1], name: t.e.name || (t.e.main ? '正門' : '門'), main: !!t.e.main, estimated: !!t.est } : null;
-  const inside: XZ[] | null = gate && Math.hypot(school[0] - gate.x, school[1] - gate.z) > 15 ? [[gate.x, gate.z], school] : null;
+  const inside: XZ[] | null = gate && Math.hypot(school[0] - gate.x, school[1] - gate.z) > 15 ? g.shortest([gate.x, gate.z], school, 60) ?? [[gate.x, gate.z], school] : null;
   return { path: ok ? best!.path : [f.p, gate ? t.p : school], onRoads: !!ok, exit, gate, inside };
 }

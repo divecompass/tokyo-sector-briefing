@@ -36,10 +36,12 @@ export interface AreaStats {
   /** 通学路の出発点（駅の出入口）と到着点（学校の門）の名前。OSM に無ければ空 */
   routeExit: string;
   routeGate: string;
+  /** 道順の出典（学校の公式案内など。登録が無ければ空） */
+  routeSource: string;
 }
 
 /** 学校モードで指定する地点（ローカル座標） */
-export interface Poi { school?: { x: number; z: number; name: string }; station?: { x: number; z: number; name: string } }
+export interface Poi { school?: { x: number; z: number; name: string }; station?: { x: number; z: number; name: string }; access?: import('./route').Access | null }
 
 export interface City {
   group: THREE.Group;
@@ -355,16 +357,17 @@ export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
   let route: THREE.CatmullRomCurve3 | null = null;
   let routeLength = 0;
   let routeOnRoads = false;
-  let routeExit = '', routeGate = '';
+  let routeExit = '', routeGate = '', routeSource = '';
   const routeObjs: THREE.Object3D[] = [];
   if (poi.school) {
     school = new THREE.Vector3(poi.school.x, groundAt(poi.school.x, poi.school.z), poi.school.z);
     if (station) {
-      const plan = planRoute(data, [station.x, station.z], [school.x, school.z]);
+      const plan = planRoute(data, [station.x, station.z], [school.x, school.z], poi.access);
+      routeSource = plan.source ?? '';
       routeOnRoads = plan.onRoads;
       routeExit = plan.exit?.name ?? '';
       routeGate = plan.gate?.name ?? '';
-      const pts2 = plan.inside ? [...plan.path, plan.inside[1]] : plan.path;
+      const pts2 = plan.inside ? [...plan.path, ...plan.inside.slice(1)] : plan.path;
       // 出入口と門に小さな目印
       for (const [pt, color] of [[plan.exit, '#ff3b30'], [plan.gate, '#f59e0b']] as const) {
         if (!pt) continue;
@@ -385,7 +388,8 @@ export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
         }
         dense.push(pts2[i]);
       }
-      for (let i = 1; i < dense.length; i++) routeLength += Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]);
+      // 徒歩の距離は「駅の出口 → 門」まで（学校の案内や地図アプリの所要時間と同じ数え方）
+      for (let i = 1; i < plan.path.length; i++) routeLength += Math.hypot(plan.path[i][0] - plan.path[i - 1][0], plan.path[i][1] - plan.path[i - 1][1]);
       route = new THREE.CatmullRomCurve3(dense.map(([x, z]) => new THREE.Vector3(x, groundAt(x, z), z)), false, 'centripetal');
       const rm = new THREE.Mesh(
         ribbonGeometry([{ pts: densify(plan.path), kind: 'route', depth: 0 }], 9, groundAt, () => true, 2.2),
@@ -455,6 +459,7 @@ export function buildCity(data: AreaData, u: Uniforms, poi: Poi = {}): City {
     routeOnRoads,
     routeExit,
     routeGate,
+    routeSource,
   };
 
   const layers = {

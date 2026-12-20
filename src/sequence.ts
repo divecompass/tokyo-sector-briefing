@@ -3,11 +3,16 @@ import * as THREE from 'three';
 import type { City } from './city';
 import type { LatLng } from './geo';
 
-export type ShotKind = 'dive' | 'track' | 'dolly' | 'orbit' | 'under' | 'section' | 'walk' | 'route';
+export type ShotKind = 'dive' | 'track' | 'dolly' | 'orbit' | 'under' | 'section' | 'walk' | 'route' | 'overview';
 
 export interface Place extends LatLng { name: string }
 /** school と station があれば「学校と駅」モード */
-export interface AreaSpec { key: string; name: string; sector: string; center: LatLng; radius: number; school?: Place; station?: Place }
+export interface AccessPlace extends Place { role?: 'exit' | 'gate'; bridge?: boolean }
+export interface AreaSpec {
+  key: string; name: string; sector: string; center: LatLng; radius: number; school?: Place; station?: Place;
+  /** 学校の公式案内などで確かめた道順（駅の出口 → 門） */
+  access?: { source: string; points: AccessPlace[] } | null;
+}
 
 /** 徒歩の分数（80m/分、不動産表示と同じ目安） */
 export const walkMinutes = (m: number) => Math.max(1, Math.ceil(m / 80));
@@ -55,7 +60,9 @@ export function localShots(key: string, tier: 1 | 2 | 3 = 3, school = false): Sh
       { area: key, kind: 'section', duration: 4 * BAR, label: 'UNDERGROUND MALL CROSS SECTION', reveal: 'none' },
       { area: key, kind: 'under', duration: 5 * BAR, label: 'SUBSURFACE PENETRATION', reveal: 'none' },
       { area: key, kind: 'walk', duration: 5 * BAR, label: 'UNDERGROUND WALKTHROUGH', reveal: 'none' }];
-  return [...base, { area: key, kind: 'under', duration: (school ? 6 : 8) * BAR, label: school ? 'STATION SUBSURFACE' : 'RAIL / SUBSURFACE LAYER', reveal: 'none' }];
+  // 学校モードで地下街の無い駅は、地下へは潜らず、上空から通学路の全体を見せて締める
+  if (school) return [...base, { area: key, kind: 'overview', duration: 5 * BAR, label: 'COMMUTE OVERVIEW', reveal: 'none' }];
+  return [...base, { area: key, kind: 'under', duration: 8 * BAR, label: 'RAIL / SUBSURFACE LAYER', reveal: 'none' }];
 }
 
 /** 地下透過の度合い（ショット種別と進行度だけで決まる。音声の書き出しでも使う） */
@@ -239,6 +246,25 @@ export function evalShot(kind: ShotKind, t: number, city: City): CamState {
       look.copy(ahead).add(new THREE.Vector3(0, 6, 0));
       fov = fovBase + 6;
       focus = p.clone();
+      role = 'route';
+      focusLabel = `ROUTE // ${Math.round(st.routeLength)}m・徒歩約${walkMinutes(st.routeLength)}分`;
+      break;
+    }
+    case 'overview': {
+      // 通学路の全体を真上近くから。ゆっくり回りながら少しずつ上がる
+      const path = st.route;
+      if (!path) return evalShot('orbit', t, city);
+      const box = new THREE.Box3().setFromPoints(path.points);
+      const c = box.getCenter(new THREE.Vector3());
+      const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 150);
+      const alt = lerp(size * 0.95 + 100, size * 1.25 + 150, ease(t));
+      // 南側から北を向いて見下ろす（地図と同じ向き）。少しだけ回す
+      const a = Math.PI / 2 - 0.2 + t * 0.4;
+      pos.set(c.x + Math.cos(a) * alt * 0.35, alt, c.z + Math.sin(a) * alt * 0.35);
+      // 手前（南）側が画面の外に切れないよう、見る点を少し手前へ
+      look.copy(c).add(new THREE.Vector3(Math.cos(a) * size * 0.12, 0, Math.sin(a) * size * 0.12));
+      fov = fovBase;
+      focus = c.clone();
       role = 'route';
       focusLabel = `ROUTE // ${Math.round(st.routeLength)}m・徒歩約${walkMinutes(st.routeLength)}分`;
       break;

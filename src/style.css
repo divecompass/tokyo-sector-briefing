@@ -116,9 +116,19 @@ h2 { font-size: 28px; }
 #search .combo input { width: 100%; box-sizing: border-box; }
 .combo { position: relative; display: flex; }
 .combo input { flex: 1; }
-.station-auto { display: flex; align-items: center; padding: 0 12px; font: 13px var(--jp); color: #ffd38a; background: rgba(3, 12, 28, 0.7); border: 1px dashed rgba(245, 158, 11, 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.station-auto { display: flex; align-items: center; gap: 8px; padding: 0 12px; font: 13px var(--jp); color: rgba(207, 239, 245, 0.62); background: transparent; border: 1px solid rgba(207, 239, 245, 0.18); border-radius: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #search .station-auto { max-width: 34%; }
-#intro-search .station-auto { min-height: 36px; white-space: normal; }
+#search .station-auto .st-text { overflow: hidden; text-overflow: ellipsis; }
+/* Google マップの「出発地 → 目的地」のように、上に最寄り駅（控えめ）、下に学校の入力 */
+.route-stack { display: grid; gap: 0; }
+.rs-row { display: flex; align-items: center; gap: 12px; }
+.rs-row > .station-auto, .rs-row > .combo { flex: 1; min-width: 0; }
+#intro-search .station-auto { min-height: 40px; white-space: normal; }
+.rs-icon { flex: none; width: 12px; height: 12px; box-sizing: border-box; }
+.rs-icon.origin { border: 2px solid rgba(207, 239, 245, 0.55); border-radius: 50%; }
+.rs-icon.dest { width: 12px; height: 16px; background: #f59e0b; border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
+.rs-dots { width: 12px; height: 14px; margin: 2px 0; background: radial-gradient(circle, rgba(207, 239, 245, 0.45) 1.2px, transparent 1.6px) center / 12px 5px repeat-y; }
+.area-note { display: inline-block; margin-top: 4px; font-size: 15px; color: #e6fbff; letter-spacing: 0.04em; }
 .suggest { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin: 2px 0 0; padding: 0; list-style: none; max-height: 50vh; overflow-y: auto; background: rgba(3, 12, 28, 0.97); border: 1px solid rgba(0, 240, 255, 0.6); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6); }
 .suggest[hidden] { display: none; }
 .suggest li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; font: 15px var(--jp); color: #e6fbff; cursor: pointer; border-bottom: 1px solid rgba(0, 240, 255, 0.12); }
