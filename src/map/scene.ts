@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 import type { AreaData, XZ } from '../data';
 import type { LocalFrame } from '../geo';
-import type { RoutePlan } from '../route';
 import { mat, col, PALETTE, type U } from './materials';
 import { wardOf, type Wide } from './datasets';
+import { DEPTH_X, type AreaIn, type Journey } from './journey';
 
+export { DEPTH_X };
 export const VEX = 3; // 等高線の縦強調（ALT ×3）
-export const DEPTH_X = 2; // 地下の縦強調（DEPTH ×2）
 export const POP_M = 0.12; // 人口柱の高さ（m / 人）
 
 export interface Target {
@@ -15,23 +15,28 @@ export interface Target {
   station: { name: string; lat: number; lng: number; x: number; z: number; lines: string[] };
 }
 
+/** エリアごとの出し入れ（竹芝・渋谷青山） */
+export function areaU() {
+  return {
+    uCenter: { value: new THREE.Vector2() }, uEdgeR: { value: 0 }, uFaceR: { value: 0 }, uCityA: { value: 0 },
+    uGroundA: { value: 0 }, uRoadA: { value: 0 }, uDotsA: { value: 0 }, uSubA: { value: 0 }, uMallA: { value: 0 },
+  };
+}
+export type AreaU = ReturnType<typeof areaU>;
+export interface BuiltArea { key: string; group: THREE.Group; u: AreaU; buildings: number; lod2: number; edges: number; roads: number; mallLevels: number; mallBox: THREE.Box3 | null; subwayNames: string[]; dots: number }
+
 export interface Built {
   root: THREE.Group;
   wide: THREE.Group;
-  area: THREE.Group;
+  journeyG: THREE.Group;
+  areas: BuiltArea[];
   clipFront: THREE.Plane;
-  route: { pts: THREE.Vector3[]; cum: number[]; len: number };
+  runner: THREE.Mesh;
   wards: { name: string; count: number }[];
   wardIdx: number; topWardIdx: number;
   heatPeak: { x: number; y: number; z: number; name: string; v: number } | null;
-  counts: {
-    contourSeg: number; popCells: number; popTotal: number; railLines: number; subwayLines: number; riders: number; schools: number;
-    buildings: number; edges: number; roads: number; crowd: number; crowdOnRoute: number; mallLevels: number; dots: number; lod2: number;
-  };
+  counts: { contourSeg: number; popCells: number; popTotal: number; railLines: number; subwayLines: number; riders: number; schools: number; crowd: number; crowdOnRoute: number };
   ground: (x: number, z: number) => number;
-  mallBox: THREE.Box3 | null;
-  subwayNames: string[];
-  sectionZ: number;
 }
 
 const hash = (n: number) => { let x = n | 0; x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); return ((x ^ (x >>> 16)) >>> 0) / 4294967295; };
@@ -43,16 +48,13 @@ function lines(pos: number[], extra: Record<string, { a: number[]; n: number }> 
   return g;
 }
 
-export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, target: Target, plan: RoutePlan, u: U): Built {
+export function buildScene(frame: LocalFrame, demMin: number, areasIn: AreaIn[], wideData: Wide, target: Target, journey: Journey, u: U): Built {
   const root = new THREE.Group();
   const wide = new THREE.Group();
-  const area = new THREE.Group();
-  root.add(wide, area);
-  const R = data.radius;
-  const ground = (x: number, z: number) => (Math.abs(x) <= R && Math.abs(z) <= R ? data.dem.at(x, z) : 0);
-  const demMin = data.dem.min;
-  u.uCenter.value.set(target.station.x, target.station.z);
-  const clipFront = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e9); // 断面図のとき手前（北側＝カメラ側）を切る
+  const journeyG = new THREE.Group();
+  root.add(wide, journeyG);
+  const ground = journey.ground;
+  const clipFront = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e9); // 断面図のとき手前（カメラ側）を切る
   const clip = [clipFront];
 
   // ---------- 等高線（Recipe 01） ----------
@@ -236,7 +238,237 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     }
   }
 
-  // ---------- 地面（標高）：黒い面で地下を隠す ----------
+    // ---------- エリア（竹芝・渋谷青山）：地面・建物・道路・高さドット・地下鉄・地下街 ----------
+  const areas: BuiltArea[] = areasIn.map((a) => buildArea(a, demMin, u, clip));
+  for (const a of areas) root.add(a.group);
+
+  // ---------- 道のり：海路・徒歩は地表の帯（橙・強調 1）、地下は深度テスト ON の 2 パス ----------
+  // 帯にする区間：海・徒歩・地下街は水平の帯、地下鉄は縦の帯（真横の断面図で太く見えるように）
+  const ribbonLegs = journey.legs.filter((l) => l.mode === 'sea' || l.mode === 'walk' || l.mode === 'mall' || l.mode === 'rail');
+  {
+    const pos: number[] = [], ss: number[] = [], id: number[] = [], rr: number[] = [];
+    for (const l of ribbonLegs) {
+      const pts = l.pts;
+      const w = l.mode === 'sea' ? 5 : l.mode === 'rail' ? 3.5 : l.mode === 'mall' ? 1.4 : 1.9;
+      const base = pos.length / 3;
+      for (let i = 0; i < pts.length; i++) {
+        let nx = 0, ny = 0, nz = 0;
+        if (l.mode === 'rail') ny = w;
+        else {
+          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+          const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+          nx = (-dz / L) * w; nz = (dx / L) * w;
+        }
+        pos.push(pts[i].x + nx, pts[i].y + ny, pts[i].z + nz, pts[i].x - nx, pts[i].y - ny, pts[i].z - nz);
+        ss.push(l.s0 + l.cum[i], l.s0 + l.cum[i]);
+        rr.push(l.mode === 'rail' ? 1 : 0, l.mode === 'rail' ? 1 : 0);
+        if (i) { const k = base + i * 2; id.push(k - 2, k - 1, k, k - 1, k + 1, k); }
+      }
+    }
+    const g = lines(pos, { aS: { a: ss, n: 1 }, aR: { a: rr, n: 1 } });
+    g.setIndex(id);
+    const o = new THREE.Mesh(g, mat({
+      uniforms: { uA: u.uRouteA, uP: u.uRouteP, uFar: u.uRouteFar, uRailA: u.uRailRibbonA, uC: { value: col(PALETTE.accent) } },
+      vsHead: 'attribute float aS; attribute float aR; varying float vS; varying float vD; varying float vR;', vs: 'vS = aS; vR = aR; vD = distance(position, cameraPosition); vec3 transformed = position;',
+      fsHead: 'uniform float uA; uniform float uP; uniform float uFar; uniform float uRailA; uniform vec3 uC; varying float vS; varying float vD; varying float vR;',
+      fs: 'if (uA <= 0.0 || vS > uP) discard; float far = 1.0 - smoothstep(uFar, uFar * 2.0, vD); float k = uA * far * mix(1.0, uRailA, vR); if (k <= 0.0) discard; float head = 1.0 - smoothstep(0.0, 60.0, uP - vS); gl_FragColor = vec4(uC * (1.0 + 0.6 * head), k);',
+      side: THREE.DoubleSide, depthTest: false,
+    }));
+    o.renderOrder = 30;
+    o.frustumCulled = false;
+    journeyG.add(o);
+  }
+  {
+    // 地下の区間（大門で潜る → 大江戸線 → 半蔵門線 → 地下街 → 出口）：芯 1 本（橙）+ 縁 2 本
+    const pos: number[] = [], ss: number[] = [], cc: number[] = [];
+    const acc = col(PALETTE.accent), pale = col(PALETTE.pale);
+    for (const l of journey.legs.filter((x) => x.mode !== 'sea' && x.mode !== 'walk')) {
+      const offs = l.mode === 'rail' ? [-5, 0, 5] : [0];
+      for (const o of offs) {
+        for (let i = 1; i < l.pts.length; i++) {
+          const a = l.pts[i - 1], b = l.pts[i];
+          const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+          const nx = (-dz / L) * o, nz = (dx / L) * o;
+          pos.push(a.x + nx, a.y, a.z + nz, b.x + nx, b.y, b.z + nz);
+          ss.push(l.s0 + l.cum[i - 1], l.s0 + l.cum[i]);
+          const c = o === 0 ? acc : pale.clone().multiplyScalar(0.4);
+          cc.push(c.r, c.g, c.b, c.r, c.g, c.b);
+        }
+      }
+    }
+    const g = lines(pos, { aS: { a: ss, n: 1 }, aC: { a: cc, n: 3 } });
+    const mk = (pass2: boolean) => {
+      const o = new THREE.LineSegments(g, mat({
+        uniforms: { uA: u.uRouteA, uP: u.uRouteP, uX: u.uXray, uFar: u.uRouteFar },
+        vsHead: 'attribute float aS; attribute vec3 aC; varying float vS; varying vec3 vC; varying float vD;', vs: 'vS = aS; vC = aC; vD = distance(position, cameraPosition); vec3 transformed = position;',
+        fsHead: 'uniform float uA; uniform float uP; uniform float uX; uniform float uFar; varying float vS; varying vec3 vC; varying float vD;',
+        fs: `if (uA <= 0.0 || vS > uP) discard; float far = 1.0 - smoothstep(uFar, uFar * 2.0, vD); if (far <= 0.0) discard; float head = 1.0 - smoothstep(0.0, 120.0, uP - vS); gl_FragColor = vec4(vC * (0.9 + 0.5 * head), far * uA * ${pass2 ? 'uX * 1.6' : '1.0'});`,
+        blending: THREE.AdditiveBlending, depthFunc: pass2 ? THREE.GreaterDepth : THREE.LessEqualDepth,
+      }));
+      o.frustumCulled = false;
+      o.renderOrder = pass2 ? 22 : 7;
+      return o;
+    };
+    journeyG.add(mk(false), mk(true));
+    // 地下鉄区間の地表線（断面図で地面の高さが分かるように）
+    const sp: number[] = [];
+    for (let i = 1; i < journey.surfaceLine.length; i++) {
+      const a = journey.surfaceLine[i - 1], b = journey.surfaceLine[i];
+      if (a.distanceTo(b) > 80) continue;
+      sp.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    }
+    const surf = new THREE.LineSegments(lines(sp), mat({
+      uniforms: { uA: u.uSurfA, uC: { value: col(PALETTE.line) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
+      fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, 0.55 * uA);', depthTest: false,
+    }));
+    surf.frustumCulled = false;
+    journeyG.add(surf);
+    // 六本木：地表からホームまでの縦線（公表値のある駅だけ）
+    if (journey.roppongi) {
+      const r = journey.roppongi;
+      const v = new THREE.LineSegments(lines([r.p.x, r.ground, r.p.z, r.p.x, r.p.y, r.p.z]), mat({
+        uniforms: { uA: u.uSurfA, uC: { value: col(PALETTE.line) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
+        fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA);', depthTest: false,
+      }));
+      v.frustumCulled = false;
+      journeyG.add(v);
+    }
+  }
+
+  // ---------- 道のりの地形（国土地理院 DEM z14）：エリアの外の地表を薄い格子で。断面図で地面の高さが分かるように ----------
+  {
+    const xs = journey.legs.flatMap((l) => l.mode === 'sea' ? [] : l.pts.map((p) => p.x)), zs = journey.legs.flatMap((l) => l.mode === 'sea' ? [] : l.pts.map((p) => p.z));
+    const pad = 900, cell = 60;
+    const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, z0 = Math.min(...zs) - pad, z1 = Math.max(...zs) + pad;
+    const inArea = (x: number, z: number) => areasIn.some((a) => Math.abs(x - a.offset.x) < a.data.radius - 5 && Math.abs(z - a.offset.z) < a.data.radius - 5);
+    const pos: number[] = [];
+    const seg = (ax: number, az: number, bx: number, bz: number) => {
+      if (inArea(ax, az) && inArea(bx, bz)) return;
+      pos.push(ax, ground(ax, az), az, bx, ground(bx, bz), bz);
+    };
+    for (let z = z0; z <= z1; z += cell) for (let x = x0; x + cell <= x1; x += cell) seg(x, z, x + cell, z);
+    for (let x = x0; x <= x1; x += cell * 2) for (let z = z0; z + cell <= z1; z += cell) seg(x, z, x, z + cell);
+    const o = new THREE.LineSegments(lines(pos), mat({
+      uniforms: { uA: u.uTerrA, uC: { value: col(PALETTE.dim) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
+      fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, 0.16 * uA);', blending: THREE.AdditiveBlending,
+    }));
+    o.material.clippingPlanes = clip;
+    o.frustumCulled = false;
+    o.renderOrder = 2;
+    journeyG.add(o);
+  }
+
+  // ---------- 見立ての群衆（SIM）：徒歩区間から 120m 以内の道に 14,000 点、うち路上 2,600（Recipe 08） ----------
+  let crowd = 0, crowdOnRoute = 0;
+  {
+    const A: number[] = [], B: number[] = [], S: number[] = [];
+    let k = 0;
+    const add = (a: THREE.Vector3, b: THREE.Vector3) => { A.push(a.x, a.y, a.z); B.push(b.x, b.y, b.z); S.push(hash(k * 3 + 1), (0.4 + hash(k * 7 + 2)) * (hash(k) > 0.5 ? 1 : -1)); k++; };
+    const legs = journey.legs.filter((l) => l.mode === 'walk');
+    const totalLen = legs.reduce((s, l) => s + l.len, 0) || 1;
+    for (const l of legs) {
+      const share = l.len / totalLen;
+      const ar = areasIn.find((a) => Math.abs(l.pts[l.pts.length - 1].x - a.offset.x) <= a.data.radius && Math.abs(l.pts[l.pts.length - 1].z - a.offset.z) <= a.data.radius);
+      if (!ar) continue;
+      const near = (x: number, z: number) => { let best = Infinity; for (let i = 0; i < l.pts.length; i += 4) { const d = Math.hypot(l.pts[i].x - x, l.pts[i].z - z); if (d < best) best = d; } return best; };
+      const cand: { a: XZ; b: XZ; foot: boolean }[] = [];
+      for (const r of ar.data.roads) {
+        const foot = /footway|path|pedestrian|steps|living_street/.test(r.kind);
+        for (let i = 1; i < r.pts.length; i++) {
+          const a: XZ = [r.pts[i - 1][0] + ar.offset.x, r.pts[i - 1][1] + ar.offset.z], b: XZ = [r.pts[i][0] + ar.offset.x, r.pts[i][1] + ar.offset.z];
+          if (near((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < 120) cand.push({ a, b, foot });
+        }
+      }
+      const weights = cand.map((w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) * (w.foot ? 2.2 : 1));
+      const tot = weights.reduce((x, y) => x + y, 0) || 1;
+      const N = Math.round(11400 * share);
+      cand.forEach((w, i) => {
+        const n = Math.round((weights[i] / tot) * N);
+        const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
+        const nx = -(w.b[1] - w.a[1]) / L, nz = (w.b[0] - w.a[0]) / L;
+        for (let j = 0; j < n; j++) {
+          const off = (hash(k * 13 + 5) - 0.5) * (w.foot ? 4 : 9);
+          add(new THREE.Vector3(w.a[0] + nx * off, ground(w.a[0], w.a[1]) + 1, w.a[1] + nz * off), new THREE.Vector3(w.b[0] + nx * off, ground(w.b[0], w.b[1]) + 1, w.b[1] + nz * off));
+        }
+      });
+      const M = Math.round(2600 * share);
+      for (let j = 0; j < M && l.pts.length > 1; j++) {
+        const i = Math.floor(hash(k * 17 + 3) * (l.pts.length - 1));
+        const off = (hash(k * 19 + 1) - 0.5) * 6;
+        const a = l.pts[i].clone(), b = l.pts[i + 1].clone();
+        const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+        a.x += (-dz / L) * off; a.z += (dx / L) * off; b.x += (-dz / L) * off; b.z += (dx / L) * off;
+        add(a, b);
+        crowdOnRoute++;
+      }
+    }
+    crowd = k;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(A, 3));
+    g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 3));
+    g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 2));
+    const o = new THREE.Points(g, mat({
+      uniforms: { uA: u.uCrowdA, uPx: u.uPx, uTime: u.uTime, uRunner: u.uRunner, uFar: u.uRouteFar, uC: { value: col(PALETTE.line) } },
+      vsHead: 'attribute vec3 aB; attribute vec2 aS; uniform float uPx; uniform float uTime; uniform vec3 uRunner; uniform float uFar; varying float vNear; varying float vFar;',
+      vs: `float L = max(distance(position, aB), 1.0);
+        float f = fract(aS.x + uTime * aS.y * 1.3 / L);
+        vec3 transformed = mix(position, aB, f);
+        vec2 d = transformed.xz - uRunner.xz; float r = length(d);
+        float push = (1.0 - smoothstep(6.0, 22.0, r)) * 10.0;
+        transformed.xz += normalize(d + vec2(0.001)) * push;
+        vNear = 1.0 - smoothstep(10.0, 34.0, r);
+        gl_PointSize = (2.6 + vNear * 1.6) * uPx;
+        vFar = 1.0 - smoothstep(uFar, uFar * 2.0, distance(transformed, cameraPosition));`,
+      fsHead: 'uniform float uA; uniform vec3 uC; varying float vNear; varying float vFar;',
+      fs: 'if (uA <= 0.0 || vFar <= 0.0) discard; gl_FragColor = vec4(uC, uA * vFar * (0.75 + 0.25 * vNear));', blending: THREE.AdditiveBlending,
+    }));
+    o.frustumCulled = false;
+    o.renderOrder = 25;
+    o.name = 'crowd';
+    journeyG.add(o);
+  }
+
+  // ---------- 目印：ターゲットの学校（白い柱と輪。ロック枠は HUD 側で橙）と、歩く人・電車の位置（白い輪） ----------
+  {
+    const y = ground(target.school.x, target.school.z);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(18, 20, 64).rotateX(-Math.PI / 2), mat({
+      uniforms: { uA: u.uMarkA, uC: { value: col(PALETTE.line) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
+      fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA * 0.9);', side: THREE.DoubleSide, depthTest: false,
+    }));
+    ring.position.set(target.school.x, y + 1.5, target.school.z);
+    ring.renderOrder = 31;
+    const pole = new THREE.LineSegments(lines([target.school.x, y, target.school.z, target.school.x, y + 160, target.school.z]), mat({
+      uniforms: { uA: u.uMarkA, uC: { value: col(PALETTE.line) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
+      fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA * 0.7);', depthTest: false,
+    }));
+    journeyG.add(ring, pole);
+  }
+  const runner = new THREE.Mesh(new THREE.RingGeometry(9, 10.5, 48).rotateX(-Math.PI / 2), mat({
+    uniforms: { uA: u.uRunnerA, uC: { value: col(PALETTE.line) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
+    fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA);', side: THREE.DoubleSide, depthTest: false,
+  }));
+  runner.renderOrder = 32;
+  runner.frustumCulled = false;
+  journeyG.add(runner);
+
+  return {
+    root, wide, journeyG, areas, clipFront, runner, wards, wardIdx, topWardIdx, heatPeak, ground,
+    counts: { contourSeg, popCells: wideData.pop.length, popTotal: (wide.userData as Record<string, number>).popTotal ?? 0, railLines, subwayLines, riders: wideData.riders.length, schools: wideData.schools.length, crowd, crowdOnRoute },
+  };
+}
+
+// ---------------- 1 エリア分 ----------------
+function buildArea(a: AreaIn, worldMin: number, u: U, clip: THREE.Plane[]): BuiltArea {
+  const data: AreaData = a.data;
+  const au = areaU();
+  const group = new THREE.Group();
+  const yOff = data.dem.min - worldMin;
+  group.position.set(a.offset.x, yOff, a.offset.z);
+  const R = data.radius;
+  const ground = (x: number, z: number) => data.dem.at(x, z);
+  const W = 'vec4 wp = modelMatrix * vec4(transformed, 1.0);';
+
+  // 地面：黒い面で地下を隠す
   {
     const n = 48;
     const g = new THREE.PlaneGeometry(2 * R, 2 * R, n, n);
@@ -244,20 +476,20 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     const p = g.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)) - 0.4);
     const face = new THREE.Mesh(g, mat({
-      uniforms: { uA: u.uGroundA }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA;',
+      uniforms: { uA: au.uGroundA }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA;',
       fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(vec3(0.006, 0.009, 0.013), 1.0);', transparent: false, depthWrite: true, polygonOffset: 2,
     }));
     face.material.clippingPlanes = clip;
     face.renderOrder = 2;
     const grid = new THREE.LineSegments(new THREE.WireframeGeometry(g), mat({
-      uniforms: { uA: u.uGroundA, uC: { value: col(PALETTE.dim) } }, vs: 'vec3 transformed = position; transformed.y += 0.3;', fsHead: 'uniform float uA; uniform vec3 uC;',
+      uniforms: { uA: au.uGroundA, uC: { value: col(PALETTE.dim) } }, vs: 'vec3 transformed = position; transformed.y += 0.3;', fsHead: 'uniform float uA; uniform vec3 uC;',
       fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, 0.09 * uA);', blending: THREE.AdditiveBlending,
     }));
     grid.material.clippingPlanes = clip;
-    area.add(face, grid);
+    group.add(face, grid);
   }
 
-  // ---------- 建物：黒い不透明面 + 発光する辺。出現は辺が先、面が後（Recipe 03） ----------
+  // 建物：黒い不透明面 + 辺。出現は辺が先、面が後（Recipe 03）
   let buildings = 0, edges = 0, lod2 = 0;
   {
     let pos: Float32Array, idx: Uint32Array | number[], ePos: Float32Array;
@@ -273,13 +505,13 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
         const base = ground(cx, cz) + b.minHeight, top = ground(cx, cz) + b.height;
         const s = p.length / 3;
         for (const q of ring) p.push(q[0], top, q[1]);
-        try { for (const t of THREE.ShapeUtils.triangulateShape(ring.map((q) => new THREE.Vector2(q[0], q[1])), [])) id.push(s + t[0], s + t[2], s + t[1]); } catch { /* skip roof */ }
+        try { for (const t of THREE.ShapeUtils.triangulateShape(ring.map((q) => new THREE.Vector2(q[0], q[1])), [])) id.push(s + t[0], s + t[2], s + t[1]); } catch { /* 屋根なし */ }
         for (let i = 0; i < ring.length; i++) {
-          const a = ring[i], c = ring[(i + 1) % ring.length];
+          const q0 = ring[i], q1 = ring[(i + 1) % ring.length];
           const w = p.length / 3;
-          p.push(a[0], base, a[1], c[0], base, c[1], c[0], top, c[1], a[0], top, a[1]);
+          p.push(q0[0], base, q0[1], q1[0], base, q1[1], q1[0], top, q1[1], q0[0], top, q0[1]);
           id.push(w, w + 1, w + 2, w, w + 2, w + 3);
-          e.push(a[0], top, a[1], c[0], top, c[1], a[0], base, a[1], a[0], top, a[1]);
+          e.push(q0[0], top, q0[1], q1[0], top, q1[1], q0[0], base, q0[1], q0[0], top, q0[1]);
         }
         buildings++;
       }
@@ -287,15 +519,16 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     }
     edges = ePos.length / 6;
     const head = 'uniform vec2 uCenter; uniform float uR; uniform float uY; varying float vD; varying float vY; varying vec3 vP; varying float vZ;';
-    const vs = 'vec3 transformed = position; vD = length(position.xz - uCenter); vY = position.y; transformed.y *= uY; vP = transformed; vZ = -(modelViewMatrix * vec4(transformed, 1.0)).z;';
-    const cut = 'uniform vec3 uCam; uniform float uCut; varying vec3 vP; varying float vZ;';
-    const cutFs = 'if (uCut > 0.0 && distance(vP, uCam) < uCut) discard;';
+    const vs = `vec3 transformed = position; transformed.y *= uY; ${W} vD = length(wp.xz - uCenter); vY = position.y; vP = wp.xyz; vZ = -(viewMatrix * wp).z;`;
+    // 視線の切り抜き：カメラから見ている点までの線の近く（uCut m 以内）の建物を消す。見ている点のそばは残す
+    const cut = 'uniform vec3 uCam; uniform vec3 uTgt; uniform float uCut; varying vec3 vP; varying float vZ;';
+    const cutFs = 'if (uCut > 0.0) { vec3 ab = uTgt - uCam; float h = clamp(dot(vP - uCam, ab) / max(dot(ab, ab), 1.0), 0.0, 0.85); if (distance(vP, uCam + ab * h) < uCut * (0.5 + h)) discard; }';
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     fg.setIndex(Array.isArray(idx) ? idx : new THREE.BufferAttribute(idx, 1));
     fg.computeVertexNormals();
     const faces = new THREE.Mesh(fg, mat({
-      uniforms: { uCenter: u.uCenter, uR: u.uFaceR, uY: u.uCityY, uA: u.uCityA, uCam: u.uCam, uCut: u.uCut },
+      uniforms: { uCenter: au.uCenter, uR: au.uFaceR, uY: u.uCityY, uA: au.uCityA, uCam: u.uCam, uTgt: u.uTgt, uCut: u.uCut },
       vsHead: head + ' varying float vN;', vs: vs + ' vN = normal.y;',
       fsHead: 'uniform float uR; uniform float uA; varying float vD; varying float vY; varying float vN; ' + cut,
       fs: cutFs + ' if (vD > uR || uA <= 0.0) discard; gl_FragColor = vec4(vec3(0.010, 0.013, 0.018) + vec3(0.012) * max(vN, 0.0), 1.0);',
@@ -306,43 +539,41 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     const eg = new THREE.BufferGeometry();
     eg.setAttribute('position', new THREE.BufferAttribute(ePos, 3));
     const edgeM = new THREE.LineSegments(eg, mat({
-      uniforms: { uCenter: u.uCenter, uR: u.uEdgeR, uY: u.uCityY, uA: u.uCityA, uC: { value: col(PALETTE.line) }, uP: { value: col(PALETTE.pale) }, uCam: u.uCam, uCut: u.uCut },
+      uniforms: { uCenter: au.uCenter, uR: au.uEdgeR, uY: u.uCityY, uA: au.uCityA, uC: { value: col(PALETTE.line) }, uP: { value: col(PALETTE.pale) }, uCam: u.uCam, uTgt: u.uTgt, uCut: u.uCut },
       vsHead: head, vs,
       fsHead: 'uniform float uR; uniform float uA; uniform vec3 uC; uniform vec3 uP; varying float vD; varying float vY; ' + cut,
       fs: `${cutFs} if (vD > uR || uA <= 0.0) discard;
         float front = 1.0 - smoothstep(0.0, 70.0, uR - vD);
-        float far = mix(1.0, 0.32, smoothstep(500.0, 3000.0, vZ)); // 引きの絵で線が重なって白飛びしないように
+        float far = mix(1.0, 0.32, smoothstep(500.0, 3000.0, vZ));
         gl_FragColor = vec4(mix(uP, uC, clamp(vY / 120.0, 0.0, 1.0)) + front * 0.4, uA * far * (0.42 + 0.4 * front));`,
     }));
     edgeM.material.clippingPlanes = clip;
     faces.frustumCulled = edgeM.frustumCulled = false;
     edgeM.renderOrder = 4;
-    area.add(faces, edgeM);
+    group.add(faces, edgeM);
   }
 
-  // ---------- 道路（国土地理院 道路中心線 / OSM） ----------
-  const walk: { a: XZ; b: XZ; foot: boolean }[] = [];
+  // 道路（国土地理院 道路中心線 / OSM）
   {
     const pos: number[] = [], br: number[] = [];
     for (const r of data.roads) {
       const foot = /footway|path|pedestrian|steps|living_street/.test(r.kind);
       for (let i = 1; i < r.pts.length; i++) {
-        const a = r.pts[i - 1], b = r.pts[i];
-        pos.push(a[0], ground(a[0], a[1]) + 0.5, a[1], b[0], ground(b[0], b[1]) + 0.5, b[1]);
+        const p0 = r.pts[i - 1], p1 = r.pts[i];
+        pos.push(p0[0], ground(p0[0], p0[1]) + 0.5, p0[1], p1[0], ground(p1[0], p1[1]) + 0.5, p1[1]);
         br.push(foot ? 1 : 0.6, foot ? 1 : 0.6);
-        walk.push({ a, b, foot });
       }
     }
     const o = new THREE.LineSegments(lines(pos, { aB: { a: br, n: 1 } }), mat({
-      uniforms: { uA: u.uRoadA, uC: { value: col(PALETTE.dim) } }, vsHead: 'attribute float aB; varying float vB;', vs: 'vB = aB; vec3 transformed = position;',
+      uniforms: { uA: au.uRoadA, uC: { value: col(PALETTE.dim) } }, vsHead: 'attribute float aB; varying float vB;', vs: 'vB = aB; vec3 transformed = position;',
       fsHead: 'uniform float uA; uniform vec3 uC; varying float vB;', fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA * 0.55 * vB);', blending: THREE.AdditiveBlending,
     }));
     o.material.clippingPlanes = clip;
     o.frustumCulled = false;
-    area.add(o);
+    group.add(o);
   }
 
-  // ---------- 高さドット柱（Recipe 02：3px・縦 20m・80%） ----------
+  // 高さドット柱（Recipe 02：3px・縦 20m・80%）
   let dots = 0;
   {
     const pos: number[] = [];
@@ -350,14 +581,14 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
       for (let z = -R + 125; z <= R; z += 250)
         for (let y = 20; y <= 200; y += 20) { pos.push(x, ground(x, z) + y, z); dots++; }
     const o = new THREE.Points(lines(pos), mat({
-      uniforms: { uA: u.uDotsA, uPx: u.uPx, uC: { value: col(PALETTE.line) } }, vsHead: 'uniform float uPx;', vs: 'vec3 transformed = position; gl_PointSize = 3.0 * uPx;',
+      uniforms: { uA: au.uDotsA, uPx: u.uPx, uC: { value: col(PALETTE.line) } }, vsHead: 'uniform float uPx;', vs: 'vec3 transformed = position; gl_PointSize = 3.0 * uPx;',
       fsHead: 'uniform float uA; uniform vec3 uC;', fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, 0.8 * uA);',
     }));
     o.frustumCulled = false;
-    area.add(o);
+    group.add(o);
   }
 
-  // ---------- 地下鉄・地下通路：深度テスト ON の 2 パス（Recipe 04）。縁 2 本 + 芯 1 本 ----------
+  // まわりの地下鉄（国土数値情報。深さは推定）：2 パス
   const subwayNames: string[] = [];
   {
     const pos: number[] = [], cc: number[] = [];
@@ -365,40 +596,31 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     for (const l of data.underground) {
       const passage = l.kind === 'passage';
       if (!passage && l.name && !subwayNames.includes(l.name)) subwayNames.push(l.name);
-      tmp.set(l.color ?? PALETTE.pale).lerp(gray, 0.5);
-      const off = passage ? [0] : [-4, 0, 4];
-      for (const o of off) {
-        for (let i = 1; i < l.pts.length; i++) {
-          const a = l.pts[i - 1], b = l.pts[i];
-          const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
-          const nx = (-dz / L) * o, nz = (dx / L) * o;
-          const d = Math.max(passage ? 3 : 8, l.depth) * DEPTH_X;
-          pos.push(a[0] + nx, ground(a[0], a[1]) - d, a[1] + nz, b[0] + nx, ground(b[0], b[1]) - d, b[1] + nz);
-          const c = o === 0 && !passage ? tmp : gray;
-          const k = o === 0 ? 1 : 0.55;
-          cc.push(c.r * k, c.g * k, c.b * k, c.r * k, c.g * k, c.b * k);
-        }
+      tmp.set(l.color ?? PALETTE.pale).lerp(gray, 0.55);
+      for (let i = 1; i < l.pts.length; i++) {
+        const p0 = l.pts[i - 1], p1 = l.pts[i];
+        const d = Math.max(passage ? 3 : 8, l.depth) * DEPTH_X;
+        pos.push(p0[0], ground(p0[0], p0[1]) - d, p0[1], p1[0], ground(p1[0], p1[1]) - d, p1[1]);
+        cc.push(tmp.r * 0.8, tmp.g * 0.8, tmp.b * 0.8, tmp.r * 0.8, tmp.g * 0.8, tmp.b * 0.8);
       }
     }
     const g = lines(pos, { aC: { a: cc, n: 3 } });
     const mk = (pass2: boolean) => {
-      const m = mat({
-        uniforms: { uA: u.uSubA, uX: u.uXray }, vsHead: 'attribute vec3 aC; varying vec3 vC;', vs: 'vC = aC; vec3 transformed = position;',
+      const o = new THREE.LineSegments(g, mat({
+        uniforms: { uA: au.uSubA, uX: u.uXray }, vsHead: 'attribute vec3 aC; varying vec3 vC;', vs: 'vC = aC; vec3 transformed = position;',
         fsHead: 'uniform float uA; uniform float uX; varying vec3 vC;',
         fs: `if (uA <= 0.0) discard; gl_FragColor = vec4(vC * 1.3, uA * ${pass2 ? 'uX' : '1.0'});`,
         blending: THREE.AdditiveBlending, depthFunc: pass2 ? THREE.GreaterDepth : THREE.LessEqualDepth,
-      });
-      const o = new THREE.LineSegments(g, m);
+      }));
       o.frustumCulled = false;
       o.renderOrder = pass2 ? 20 : 5;
       return o;
     };
-    area.add(mk(false), mk(true));
+    group.add(mk(false), mk(true));
   }
 
-  // ---------- 地下街（PLATEAU LOD4）：階ごとの黒い床で下の階を隠す ----------
-  let mallBox: THREE.Box3 | null = null;
-  let mallLevels = 0;
+  // 地下街（PLATEAU LOD4）：階ごとの黒い床で下の階を隠す
+  let mallBox: THREE.Box3 | null = null, mallLevels = 0;
   if (data.mall && data.mall.idx.length) {
     const M = data.mall;
     mallLevels = M.levels?.length ?? 0;
@@ -407,14 +629,15 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     g.setAttribute('aType', new THREE.BufferAttribute(Float32Array.from(M.type ?? new Uint8Array(M.pos.length / 3).fill(3)), 1));
     g.setIndex(new THREE.BufferAttribute(M.idx, 1));
     g.computeBoundingBox();
+    // 地下街の縦の強調は、道のり（journey.ts）と同じくエリア中心の地表を基準にする
+    const gy = ground(0, 0);
     mallBox = g.boundingBox!.clone();
-    const gy = ground((mallBox.min.x + mallBox.max.x) / 2, (mallBox.min.z + mallBox.max.z) / 2);
-    const scaleY = (y: number) => gy + (y - gy) * DEPTH_X;
-    mallBox.min.y = scaleY(mallBox.min.y); mallBox.max.y = Math.min(gy, scaleY(mallBox.max.y));
-    const head = `uniform float uGy; varying float vT;`;
+    mallBox.min.y = gy + (mallBox.min.y - gy) * DEPTH_X + yOff; mallBox.max.y = gy + yOff;
+    mallBox.min.x += a.offset.x; mallBox.max.x += a.offset.x; mallBox.min.z += a.offset.z; mallBox.max.z += a.offset.z;
+    const head = 'uniform float uGy; varying float vT;';
     const vs = `vec3 transformed = position; transformed.y = uGy + (position.y - uGy) * ${DEPTH_X.toFixed(1)};`;
     const faces = new THREE.Mesh(g, mat({
-      uniforms: { uA: u.uMallA, uGy: { value: gy } }, vsHead: head + ' attribute float aType;', vs: vs + ' vT = aType;',
+      uniforms: { uA: au.uMallA, uGy: { value: gy } }, vsHead: head + ' attribute float aType;', vs: vs + ' vT = aType;',
       fsHead: 'uniform float uA; varying float vT;',
       fs: 'if (uA <= 0.0 || vT > 1.5) discard; gl_FragColor = vec4(vT < 0.5 ? vec3(0.03, 0.04, 0.05) : vec3(0.012, 0.015, 0.02), 1.0);',
       transparent: false, depthWrite: true, polygonOffset: 1, side: THREE.DoubleSide,
@@ -424,7 +647,7 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     eg.setAttribute('position', new THREE.BufferAttribute(M.edges, 3));
     const mk = (pass2: boolean) => {
       const o = new THREE.LineSegments(eg, mat({
-        uniforms: { uA: u.uMallA, uGy: { value: gy }, uX: u.uXray, uC: { value: col(PALETTE.pale) } }, vsHead: head, vs,
+        uniforms: { uA: au.uMallA, uGy: { value: gy }, uX: u.uXray, uC: { value: col(PALETTE.pale) } }, vsHead: head, vs,
         fsHead: 'uniform float uA; uniform float uX; uniform vec3 uC;',
         fs: `if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA * ${pass2 ? 'uX * 0.45' : '0.3'});`,
         blending: THREE.AdditiveBlending, depthFunc: pass2 ? THREE.GreaterDepth : THREE.LessEqualDepth,
@@ -436,139 +659,8 @@ export function buildScene(data: AreaData, frame: LocalFrame, wideData: Wide, ta
     };
     faces.frustumCulled = false;
     faces.renderOrder = 3;
-    area.add(faces, mk(false), mk(true));
+    group.add(faces, mk(false), mk(true));
   }
 
-  // ---------- 通学路（橙・強調 1） ----------
-  const path: XZ[] = [...plan.path, ...(plan.inside ?? []).slice(1)];
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i < path.length; i++) {
-    if (i) {
-      const a = path[i - 1], b = path[i];
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let s = 6; s < L; s += 6) { const f = s / L; const x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f; pts.push(new THREE.Vector3(x, ground(x, z) + 1.2, z)); }
-    }
-    pts.push(new THREE.Vector3(path[i][0], ground(path[i][0], path[i][1]) + 1.2, path[i][1]));
-  }
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
-  const routeLen = cum[cum.length - 1] || 1;
-  {
-    // 幅 3.5m の帯
-    const pos: number[] = [], ss: number[] = [], id: number[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-      const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
-      const nx = (-dz / L) * 1.75, nz = (dx / L) * 1.75;
-      pos.push(pts[i].x + nx, pts[i].y, pts[i].z + nz, pts[i].x - nx, pts[i].y, pts[i].z - nz);
-      ss.push(cum[i], cum[i]);
-      if (i) { const k = i * 2; id.push(k - 2, k - 1, k, k - 1, k + 1, k); }
-    }
-    const g = lines(pos, { aS: { a: ss, n: 1 } });
-    g.setIndex(id);
-    const o = new THREE.Mesh(g, mat({
-      uniforms: { uA: u.uRouteA, uP: u.uRouteP, uL: { value: routeLen }, uC: { value: col(PALETTE.accent) } },
-      vsHead: 'attribute float aS; varying float vS;', vs: 'vS = aS; vec3 transformed = position;',
-      fsHead: 'uniform float uA; uniform float uP; uniform float uL; uniform vec3 uC; varying float vS;',
-      fs: 'if (uA <= 0.0 || vS > uP * uL) discard; float head = 1.0 - smoothstep(0.0, 40.0, uP * uL - vS); gl_FragColor = vec4(uC * (1.0 + head), uA);',
-      side: THREE.DoubleSide, depthTest: false,
-    }));
-    o.renderOrder = 30;
-    o.frustumCulled = false;
-    area.add(o);
-  }
-
-  // ---------- 見立ての群衆（SIM）：ルートから 120m 以内の道に 14,000 点、うち路上 2,600（Recipe 08） ----------
-  let crowd = 0, crowdOnRoute = 0;
-  {
-    const near = (p: XZ) => { let best = Infinity; for (let i = 0; i < pts.length; i += 3) { const d = Math.hypot(pts[i].x - p[0], pts[i].z - p[1]); if (d < best) best = d; } return best; };
-    const cand = walk.filter((w) => near([(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2]) < 120);
-    const A: number[] = [], B: number[] = [], S: number[] = [];
-    const add = (a: THREE.Vector3, b: THREE.Vector3, k: number) => { A.push(a.x, a.y, a.z); B.push(b.x, b.y, b.z); S.push(hash(k * 3 + 1), (0.4 + hash(k * 7 + 2)) * (hash(k) > 0.5 ? 1 : -1)); };
-    const weights = cand.map((w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) * (w.foot ? 2.2 : 1));
-    const tot = weights.reduce((a, b) => a + b, 0);
-    const N = cand.length ? 11400 : 0;
-    let k = 0;
-    if (tot > 0)
-      cand.forEach((w, i) => {
-        const n = Math.round((weights[i] / tot) * N);
-        const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1;
-        const nx = -(w.b[1] - w.a[1]) / L, nz = (w.b[0] - w.a[0]) / L;
-        for (let j = 0; j < n; j++, k++) {
-          const off = (hash(k * 13 + 5) - 0.5) * (w.foot ? 4 : 9);
-          const a = new THREE.Vector3(w.a[0] + nx * off, ground(w.a[0], w.a[1]) + 1, w.a[1] + nz * off);
-          const b = new THREE.Vector3(w.b[0] + nx * off, ground(w.b[0], w.b[1]) + 1, w.b[1] + nz * off);
-          add(a, b, k);
-        }
-      });
-    crowd = k;
-    for (let j = 0; j < 2600 && pts.length > 1; j++, k++) {
-      const i = Math.floor(hash(k * 17 + 3) * (pts.length - 1));
-      const off = (hash(k * 19 + 1) - 0.5) * 6;
-      const a = pts[i].clone(), b = pts[i + 1].clone();
-      const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
-      a.x += (-dz / L) * off; a.z += (dx / L) * off; b.x += (-dz / L) * off; b.z += (dx / L) * off;
-      add(a, b, k);
-      crowdOnRoute++;
-    }
-    crowd = k;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(A, 3));
-    g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 3));
-    g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 2));
-    const o = new THREE.Points(g, mat({
-      uniforms: { uA: u.uCrowdA, uPx: u.uPx, uTime: u.uTime, uRunner: u.uRunner, uC: { value: col(PALETTE.line) } },
-      vsHead: 'attribute vec3 aB; attribute vec2 aS; uniform float uPx; uniform float uTime; uniform vec3 uRunner; varying float vNear;',
-      vs: `float L = max(distance(position, aB), 1.0);
-        float f = fract(aS.x + uTime * aS.y * 1.3 / L);
-        vec3 transformed = mix(position, aB, f);
-        vec2 d = transformed.xz - uRunner.xz; float r = length(d);
-        float push = (1.0 - smoothstep(6.0, 22.0, r)) * 10.0;
-        transformed.xz += normalize(d + vec2(0.001)) * push;
-        vNear = 1.0 - smoothstep(10.0, 34.0, r);
-        gl_PointSize = (2.6 + vNear * 1.6) * uPx;`,
-      fsHead: 'uniform float uA; uniform vec3 uC; varying float vNear;',
-      fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA * (0.75 + 0.25 * vNear));', blending: THREE.AdditiveBlending,
-    }));
-    o.frustumCulled = false;
-    o.renderOrder = 25;
-    area.add(o);
-  }
-
-  // ---------- 学校・駅の目印（白。ロック枠は HUD 側で橙） ----------
-  for (const p of [target.school, target.station]) {
-    const y = ground(p.x, p.z);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(18, 20, 64).rotateX(-Math.PI / 2), mat({
-      uniforms: { uA: u.uRoadA, uC: { value: col(PALETTE.line) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
-      fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA * 0.9);', side: THREE.DoubleSide, depthTest: false,
-    }));
-    ring.position.set(p.x, y + 1.5, p.z);
-    ring.renderOrder = 31;
-    const pole = new THREE.LineSegments(lines([p.x, y, p.z, p.x, y + 160, p.z]), mat({
-      uniforms: { uA: u.uRoadA, uC: { value: col(PALETTE.line) } }, vs: 'vec3 transformed = position;', fsHead: 'uniform float uA; uniform vec3 uC;',
-      fs: 'if (uA <= 0.0) discard; gl_FragColor = vec4(uC, uA * 0.7);', depthTest: false,
-    }));
-    area.add(ring, pole);
-  }
-
-  // 断面図の切断位置（駅を通る東西の面）
-  const sectionZ = target.station.z;
-
-  return {
-    root, wide, area, clipFront, route: { pts, cum, len: routeLen }, wards, wardIdx, topWardIdx, heatPeak, ground, mallBox, subwayNames, sectionZ,
-    counts: {
-      contourSeg, popCells: wideData.pop.length, popTotal: (wide.userData as Record<string, number>).popTotal ?? 0, railLines, subwayLines,
-      riders: wideData.riders.length, schools: wideData.schools.length, buildings, edges, roads: data.roads.length, crowd, crowdOnRoute, mallLevels, dots, lod2,
-    },
-  };
-}
-
-/** ルート上の位置（0..1） */
-export function routeAt(b: Built, p: number, out = new THREE.Vector3()) {
-  const { pts, cum, len } = b.route;
-  const s = Math.min(Math.max(p, 0), 1) * len;
-  let i = 1;
-  while (i < cum.length - 1 && cum[i] < s) i++;
-  const f = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
-  return out.copy(pts[i - 1]).lerp(pts[Math.min(i, pts.length - 1)], Math.min(Math.max(f, 0), 1));
+  return { key: a.key, group, u: au, buildings, lod2, edges, roads: data.roads.length, mallLevels, mallBox, subwayNames, dots };
 }

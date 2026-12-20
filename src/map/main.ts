@@ -2,13 +2,9 @@
 // TOKYO SCHOOL ROUTE とデータ・コード（学校一覧・鉄道・人口・PLATEAU・通学路探索）を共有し、サービスとしては別ページ。
 import '../style.css';
 import './map.css';
-import { loadBaked, loadArea, type AreaData } from '../data';
-import { applyN02, nearestStation, findStation } from '../rail';
-import { searchSchools, loadAccess, type School } from '../schools';
-import { cacheGet, cachePut } from '../cache';
-import { LocalFrame } from '../geo';
-import { planRoute } from '../route';
-import { PRESETS } from '../sequence';
+import * as THREE from 'three';
+import { loadBaked } from '../data';
+import { applyN02, loadN02 } from '../rail';
 import { encodeWav } from '../audio';
 import { MAP_SERVICE } from '../service';
 import { loadWide, wardOf } from './datasets';
@@ -16,11 +12,11 @@ import { Film } from './film';
 import { renderSoundtrack } from './audio';
 import { DURATION, FPS, phaseAt } from './timeline';
 import type { Target } from './scene';
+import { SCENARIO, buildJourney, type AreaIn, type DemGrid } from './journey';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const params = new URLSearchParams(location.search);
 const captureMode = params.has('capture');
-export const DEMO_SCHOOL = '渋谷区立鉢山中学校';
 
 const SIZES = { high: [1920, 1080], medium: [1600, 900], low: [1280, 720] } as const;
 type Q = keyof typeof SIZES;
@@ -51,69 +47,56 @@ function fit() {
 addEventListener('resize', fit);
 fit();
 
-// ---------------- 対象（学校 → 最寄り駅 → エリア） ----------------
-async function resolve(school: School, schools: School[], log: (m: string) => void) {
-  const access = await loadAccess(school.n);
-  const near = { lat: school.c[1], lng: school.c[0] };
-  const hit = (access ? await findStation(access.station, near) : null) ?? (await nearestStation(near));
-  if (!hit) throw new Error('近くの駅が見つかりません');
-  const d = Math.hypot((near.lat - hit.lat) * 111000, (near.lng - hit.lng) * 91000);
-  if (d > 2600) throw new Error('2.6km 以内に駅がありません');
-  // 同梱の 5 エリアに学校と駅の両方が入っていれば、それを使う（すぐ表示できる）
-  let data: AreaData | null = null;
-  for (const p of PRESETS) {
-    const f = new LocalFrame(p.center);
-    const inside = (lat: number, lng: number) => { const [x, z] = f.project(lat, lng); return Math.abs(x) < p.radius - 40 && Math.abs(z) < p.radius - 40; };
-    if (inside(near.lat, near.lng) && inside(hit.lat, hit.lng)) { data = await loadBaked(`./data/${p.key}.json`, log); if (data) { log(`BAKED SECTOR ${p.sector}`); break; } }
-  }
-  if (!data) {
-    const center = { lat: (near.lat + hit.lat) / 2, lng: (near.lng + hit.lng) / 2 };
-    const radius = Math.round(Math.min(1500, Math.max(600, d / 2 + 450)) / 50) * 50;
-    const hitc = await cacheGet(center.lat, center.lng, radius);
-    if (hitc) { data = hitc.data; log('CACHE HIT'); }
-    else {
-      data = await loadArea(center, radius, log);
-      cachePut(`map:${school.n}`, data).catch(() => {});
-    }
-  }
-  try { await applyN02(data, log); } catch (e) { log(`N02 SKIP ${(e as Error).message}`); }
-  const [sx, sz] = data.frame.project(near.lat, near.lng);
-  const [tx, tz] = data.frame.project(hit.lat, hit.lng);
-  const target: Target = {
-    school: { name: school.n, ward: wardOf(school.a), kind: school.k, address: school.a, lat: near.lat, lng: near.lng, x: sx, z: sz, idx: Math.max(0, schools.findIndex((s) => s.n === school.n)) },
-    station: { name: hit.name, lat: hit.lat, lng: hit.lng, x: tx, z: tz, lines: hit.lines },
-  };
-  const acc = access ? { source: access.source, points: access.points.map((p) => { const [x, z] = data!.frame.project(p.lat, p.lng); return { ...p, x, z }; }) } : null;
-  const plan = planRoute(data, [tx, tz], [sx, sz], acc);
-  return { data, target, plan, access };
-}
-
-async function prepare(name: string) {
+// ---------------- 道のり（竹芝 → 歩く → 地下鉄 → 地下街 → 青山学院中等部）----------------
+async function prepare() {
   const log = (m: string) => status(m);
   status('データを読み込んでいます…');
   const wide = await loadWide(log);
-  const school = wide.schools.find((s) => s.n === name);
-  if (!school) throw new Error(`「${name}」が学校一覧にありません`);
-  const r = await resolve(school, wide.schools, log);
+  const school = wide.schools.find((s) => s.n === SCENARIO.school);
+  if (!school) throw new Error(`「${SCENARIO.school}」が学校一覧にありません`);
+  const [ao, tk, dem, n02] = await Promise.all([
+    loadBaked('./data/aoyama.json', log), loadBaked('./data/takeshiba.json', log),
+    fetch('./static/dem-journey.json').then((r) => (r.ok ? (r.json() as Promise<DemGrid>) : null)).catch(() => null),
+    loadN02(),
+  ]);
+  if (!ao || !tk) throw new Error('同梱のエリアデータを読み込めません');
+  for (const a of [ao, tk]) { try { await applyN02(a, log); } catch (e) { log(`N02 SKIP ${(e as Error).message}`); } }
+  // 世界座標はターゲット側（渋谷・青山）のエリアに合わせ、高さは 2 エリアの低いほうの地盤を 0 にする
+  const frame = ao.frame;
+  const worldMin = Math.min(ao.dem.min, tk.dem.min);
+  const [tx, tz] = frame.project(tk.center.lat, tk.center.lng);
+  const areas: AreaIn[] = [
+    { key: 'takeshiba', data: tk, offset: new THREE.Vector3(tx, 0, tz) },
+    { key: 'aoyama', data: ao, offset: new THREE.Vector3(0, 0, 0) },
+  ];
+  const lat = school.c[1], lng = school.c[0];
+  const [sx, sz] = frame.project(lat, lng);
+  const sb = n02?.stations.find((x) => x.n === SCENARIO.legs[1].to.n && x.l === SCENARIO.legs[1].line);
+  const sbLat = sb ? sb.c[1] : ao.center.lat, sbLng = sb ? sb.c[0] : ao.center.lng;
+  const [bx, bz] = frame.project(sbLat, sbLng);
+  const target: Target = {
+    school: { name: school.n, ward: wardOf(school.a), kind: school.k, address: school.a, lat, lng, x: sx, z: sz, idx: Math.max(0, wide.schools.findIndex((s) => s.n === school.n)) },
+    station: { name: `${SCENARIO.legs[1].to.n}駅`, lat: sbLat, lng: sbLng, x: bx, z: bz, lines: [SCENARIO.legs[1].line] },
+  };
+  status('道のりを組み立てています…');
+  const journey = buildJourney(frame, worldMin, areas, dem, n02, [sx, sz]);
   status('3D を組み立てています…');
   film?.dispose();
   const [w, h] = SIZES[quality];
-  film = new Film(canvas, r.data, wide, r.target, r.plan, { plateau: !!r.data.plateau, mall: !!r.data.mall, gsiRoads: !!r.data.gsiRoads, access: r.access?.source }, { w, h });
+  film = new Film(canvas, frame, areas, wide, target, journey, worldMin, { plateau: !!ao.plateau, mall: !!ao.mall, gsiRoads: !!ao.gsiRoads }, { w, h });
   film.prepareDash();
   credits = [
-    '出典：国土地理院（標高タイル' + (r.data.gsiRoads ? '・道路中心線' : '') + 'を加工して作成）',
-    r.data.plateau ? `3D都市モデル（Project PLATEAU）（国土交通省）を加工して作成${r.data.mall ? '（建築物・地下街）' : ''}` : '',
+    '出典：国土地理院（標高タイル・道路中心線を加工して作成）',
+    `3D都市モデル（Project PLATEAU）（国土交通省）を加工して作成（建築物${ao.mall ? '・地下街' : ''}）`,
     '出典：国土数値情報（鉄道データ・駅別乗降客数データ・学校データ）（国土交通省）を加工して作成',
     '出典：政府統計の総合窓口(e-Stat)「令和2年国勢調査」500mメッシュ（総務省統計局）を加工して作成',
-    `© OpenStreetMap contributors（${r.data.plateau ? '' : '建物・'}道路・歩道・駅の出口・地下通路）`,
-    r.access ? `道順：${r.access.source}` : '',
-    '人の点・乗降客数の熱の山は実測ではなく見立て（SIM）です。地下鉄の深さは推定のため数値を出していません。',
-  ].filter(Boolean);
+    `六本木駅（大江戸線）の深さ ${SCENARIO.published[0].depth}m は東京都交通局の公表値です。ほかの地下鉄の深さは推定のため数値を出していません。`,
+    '人の点・乗降客数の熱の山は実測ではなく見立て（SIM）です。',
+  ];
   $('#credits-list').innerHTML = credits.map((c) => `<li>${c.replace(/</g, '&lt;')}</li>`).join('');
   status('音を作っています…');
   soundtrack = await renderSoundtrack();
-  document.title = `${MAP_SERVICE.name} — ${name}`;
-  history.replaceState(null, '', `?school=${encodeURIComponent(name)}${captureMode ? '&capture=1' : ''}`);
+  document.title = `${MAP_SERVICE.name} — ${SCENARIO.school}`;
   status('');
   tNow = 0;
   film.render(0);
@@ -189,9 +172,7 @@ $('#btn-mute').addEventListener('click', () => {
   if (gain) gain.gain.value = muted ? 0 : 1;
   $('#btn-mute').textContent = muted ? '音：オフ' : '音：オン';
 });
-$('#btn-pick').addEventListener('click', () => { pause(); $('#intro').hidden = false; });
 $('#end-replay').addEventListener('click', () => { $('#endcard').hidden = true; play(0); });
-$('#end-pick').addEventListener('click', () => { $('#endcard').hidden = true; $('#intro').hidden = false; });
 $('#btn-share').addEventListener('click', async () => {
   await navigator.clipboard?.writeText(location.href).catch(() => {});
   status('共有リンクをコピーしました');
@@ -247,62 +228,26 @@ function finishRecording() {
   document.body.classList.remove('rec');
 }
 
-// ---------------- 学校の選択（TOKYO SCHOOL ROUTE と同じ一覧） ----------------
-const qIn = $<HTMLInputElement>('#map-q');
-const qList = $<HTMLUListElement>('#map-list');
-let picked: School | null = null;
-qIn.addEventListener('input', async () => {
-  picked = null;
-  const { schools } = await loadWide(() => {});
-  const hits = qIn.value.trim() ? searchSchools(schools, qIn.value) : [];
-  qList.innerHTML = '';
-  for (const h of hits) {
-    const li = document.createElement('li');
-    li.role = 'option';
-    li.innerHTML = `<b></b><small></small>`;
-    li.querySelector('b')!.textContent = h.n;
-    li.querySelector('small')!.textContent = h.a;
-    li.addEventListener('mousedown', (e) => { e.preventDefault(); picked = h; qIn.value = h.n; qList.hidden = true; });
-    qList.appendChild(li);
-  }
-  qList.hidden = !hits.length;
-});
-qIn.addEventListener('blur', () => setTimeout(() => (qList.hidden = true), 150));
-
-async function start(name: string) {
+async function start() {
   $('#intro').hidden = true;
   $('#endcard').hidden = true;
   pause();
   try {
-    await prepare(name);
+    await prepare();
     await play(0);
   } catch (e) {
     status(`読み込みに失敗しました：${(e as Error).message}`);
     $('#intro').hidden = false;
   }
 }
-$('#map-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const { schools } = await loadWide(() => {});
-  const name = picked?.n ?? schools.find((s) => s.n === qIn.value.trim())?.n;
-  if (!name) { $('#map-msg').textContent = '候補の中から学校を選んでください'; return; }
-  $('#map-msg').textContent = '';
-  start(name);
-});
-$('#map-demo').addEventListener('click', () => start(DEMO_SCHOOL));
-const shared = params.get('school');
-if (shared && !captureMode) {
-  $('#map-demo').textContent = `▶ ${shared} のブリーフィングを再生`;
-  $('#map-demo').replaceWith($('#map-demo').cloneNode(true));
-  $('#map-demo').addEventListener('click', () => start(shared));
-}
+$('#map-demo').addEventListener('click', () => start());
 
 // ---------------- 書き出しモード（Remotion 用。TOKYO SCHOOL ROUTE と同じ合図） ----------------
 if (captureMode) {
   document.body.classList.add('capture');
   $('#intro').hidden = true;
   let ready: Promise<number> | null = null;
-  const go = () => (ready ??= document.fonts.ready.then(() => prepare(shared ?? DEMO_SCHOOL)).then(() => DURATION));
+  const go = () => (ready ??= document.fonts.ready.then(() => prepare()).then(() => DURATION));
   addEventListener('message', async (e) => {
     const m = e.data as { type?: string; t?: number; id?: number };
     const reply = (x: object) => (e.source as Window | null)?.postMessage(x, '*');

@@ -16,11 +16,21 @@ export async function renderSoundtrack(Offline: OfflineCtor = OfflineAudioContex
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.setValueAtTime(420, 0);
-  const sub = PHASES.find((p) => p.key === 'sub')!;
-  lp.frequency.setValueAtTime(420, sub.from);
-  lp.frequency.linearRampToValueAtTime(160, sub.from + 1.5);
-  lp.frequency.setValueAtTime(160, sub.to - 1.5);
-  lp.frequency.linearRampToValueAtTime(420, sub.to);
+  const down = PHASES.find((p) => p.key === 'down')!, mall = PHASES.find((p) => p.key === 'mall')!;
+  lp.frequency.setValueAtTime(420, down.from);
+  lp.frequency.linearRampToValueAtTime(160, down.from + 1.5);
+  lp.frequency.setValueAtTime(160, mall.to - 1.5);
+  lp.frequency.linearRampToValueAtTime(420, mall.to);
+  // 電車の走行音（地下鉄区間だけ、低いうなりを足す）
+  const tunnel = PHASES.find((p) => p.key === 'tunnel')!;
+  {
+    const o = ctx.createOscillator();
+    o.type = 'triangle'; o.frequency.value = 41;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, tunnel.from); g.gain.linearRampToValueAtTime(0.22, tunnel.from + 1.5);
+    g.gain.setValueAtTime(0.22, tunnel.to - 1.5); g.gain.linearRampToValueAtTime(0, tunnel.to);
+    o.connect(g).connect(out); o.start(tunnel.from); o.stop(tunnel.to + 0.1);
+  }
   const dg = ctx.createGain();
   dg.gain.setValueAtTime(0, 0);
   dg.gain.linearRampToValueAtTime(0.16, 2);
@@ -40,7 +50,8 @@ export async function renderSoundtrack(Offline: OfflineCtor = OfflineAudioContex
   // 拍（120BPM の柔らかいクリック）。オチとエピローグでは控えめに
   for (let t = 0.5; t < DURATION - 4; t += 0.5) {
     const beat = Math.round(t * 2) % 8;
-    const quiet = t >= 57 && t < 79;
+    const punch = PHASES.find((p) => p.key === 'punch')!, epi = PHASES.find((p) => p.key === 'epi')!;
+    const quiet = t >= punch.from && t < epi.to;
     blip(ctx, out, t, beat % 2 ? 2400 : 1600, 0.012, quiet ? 0.015 : beat % 2 ? 0.025 : 0.05);
   }
 
@@ -55,8 +66,9 @@ export async function renderSoundtrack(Offline: OfflineCtor = OfflineAudioContex
     if (c.kind === 'off') { sweep(ctx, out, c.t, 1.6, 900, 40, 0.16); blip(ctx, out, c.t + 1.7, 3000, 0.02, 0.12); }
   }
   // 解析ウィンドウが開く音（15 枚）
-  for (let i = 0; i < 15; i++) blip(ctx, out, 57 + 0.4 + i * 0.42, 900 + i * 60, 0.04, 0.07);
-  blip(ctx, out, 57 + 8.2, 660, 0.25, 0.16);
+  const p0 = PHASES.find((p) => p.key === 'punch')!.from;
+  for (let i = 0; i < 15; i++) blip(ctx, out, p0 + 0.4 + i * 0.42, 900 + i * 60, 0.04, 0.07);
+  blip(ctx, out, p0 + 8.2, 660, 0.25, 0.16);
   return ctx.startRendering();
 }
 

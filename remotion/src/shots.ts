@@ -17,7 +17,7 @@ export interface BriefingProps {
   tlng?: number;
   /** 学校まわりの地下データの段階（1=PLATEAU 地下街あり 2=OSM のみ 3=なし）。アプリの HUD に出る TIER と同じ */
   tier?: 1 | 2 | 3;
-  /** TOKYO SCHOOL MAP を書き出すときは 'map.html'（このとき school に学校名を入れる。空ならデモの学校） */
+  /** TOKYO SCHOOL MAP を書き出すときは 'map.html'（道のりは竹芝 → 青山学院中等部で固定） */
   page?: string;
   /** public/ に置いた音声ファイル（npm run audio で作る）。空なら無音 */
   audio?: string;
@@ -36,7 +36,7 @@ export function durationSec(p: BriefingProps): number {
 
 export function captureQuery(p: BriefingProps): string {
   const q = new URLSearchParams({ capture: '1' });
-  if (p.page === 'map.html') { if (p.school) q.set('school', p.school); return q.toString(); }
+  if (p.page === 'map.html') return q.toString();
   if (p.playlist === 'school' && p.slat != null && p.slng != null && p.tlat != null && p.tlng != null) {
     q.set('school', p.school ?? '学校');
     q.set('slat', String(p.slat));

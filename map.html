@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>%VITE_MAP_NAME%</title>
-  <meta name="description" content="東京の中学校を、オープンデータだけで描く SF 作戦ブリーフィング風の映像にするブラウザアプリ（東京都内）" />
+  <meta name="description" content="竹芝から青山学院中等部まで、歩いて・電車に乗って・地下街を歩く道のりを、オープンデータだけで描く SF 作戦ブリーフィング風の映像" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
@@ -20,7 +20,6 @@
     <input id="seek" type="range" min="0" value="0" aria-label="再生位置" />
     <span id="time">0:00</span>
     <button id="btn-mute">音：オン</button>
-    <button id="btn-pick">学校を選ぶ</button>
     <button id="btn-share">共有リンク</button>
     <button id="btn-rec">● 動画書き出し</button>
     <select id="quality" aria-label="画質">
@@ -35,20 +34,11 @@
     <div class="intro-box">
       <div class="kicker">%VITE_MAP_KICKER%</div>
       <h1>%VITE_MAP_NAME%</h1>
-      <p>東京の中学校を1校えらぶと、関東の地形・人口・鉄道・駅の乗降客数・学校の分布から、その学校までを「SF 作戦ブリーフィング」風の約85秒の映像にします。すべてオープンデータから、コードで1コマずつ描いています。<br /><span class="area-note">（東京都内）</span></p>
+      <p>ターゲットは <b>青山学院中等部</b>（渋谷）。入口は <b>竹芝</b>。海から竹芝に上陸し、歩いて大門駅へ、都営大江戸線（六本木を通過）から青山一丁目で東京メトロ半蔵門線に乗り換えて渋谷へ。渋谷の地下街を歩き、地上に出て学校まで歩く道のりを、「SF 作戦ブリーフィング」風の約98秒の映像にします。すべてオープンデータから、コードで1コマずつ描いています。</p>
       <div class="intro-actions">
-        <button id="map-demo" class="primary">▶ デモを再生（渋谷区立鉢山中学校）</button>
-        <form id="map-form" autocomplete="off">
-          <label class="field" for="map-q"><span>中学校名 <small>（入力すると候補が出ます）</small></span></label>
-          <div class="combo">
-            <input id="map-q" type="text" placeholder="例：〇〇中学校" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="map-list" />
-            <ul id="map-list" class="suggest" role="listbox" hidden></ul>
-          </div>
-          <button type="submit">この中学校で生成</button>
-          <div id="map-msg" role="status"></div>
-        </form>
+        <button id="map-demo" class="primary">▶ ブリーフィングを再生</button>
       </div>
-      <p class="note">音が出ます。デモ以外の学校は、建物や道路のデータをその場で読み込むため、最初の表示に数十秒かかることがあります。</p>
+      <p class="note">音が出ます。建物・地下街のデータを読み込むため、最初の表示に十数秒かかることがあります。</p>
       <p class="note"><a href="./?portal=1">← サービス選択にもどる</a></p>
     </div>
   </section>
@@ -58,7 +48,6 @@
       <div class="kicker">BRIEFING COMPLETE</div>
       <div class="intro-actions">
         <button id="end-replay" class="primary">もう一度再生</button>
-        <button id="end-pick">別の学校を選ぶ</button>
         <a id="download" hidden>動画をダウンロード</a>
       </div>
       <h3>データの出典</h3>

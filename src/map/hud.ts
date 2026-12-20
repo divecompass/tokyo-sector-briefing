@@ -245,7 +245,7 @@ function drawDash(g: CanvasRenderingContext2D, d: Dash, t: number, f: HudFrame) 
         text(g, fmtInt(r.v), x + w, yy + 14, 12, PALETTE.dim, 'right');
       });
     }],
-    ['ROUTE ELEV PROFILE', (x, y, w, h, p) => {
+    ['SURFACE ELEV // JOURNEY', (x, y, w, h, p) => {
       const pr = d.profile; if (pr.length < 2) return;
       const mn = Math.min(...pr), mxv = Math.max(...pr, mn + 1);
       g.strokeStyle = PALETTE.line; g.lineWidth = 1.5; g.beginPath();

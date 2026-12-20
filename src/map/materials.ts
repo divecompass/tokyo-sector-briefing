@@ -70,18 +70,13 @@ export function createU() {
     uRailA: { value: 0 },
     uSchoolA: { value: 0 }, uWard: { value: -1 }, uWard2: { value: -1 }, uWardA: { value: 0 },
     uHeatA: { value: 0 }, uHeatGrow: { value: 0 },
-    // エリア
-    uCenter: { value: new THREE.Vector2() },
-    uEdgeR: { value: 0 }, uFaceR: { value: 0 }, uCityA: { value: 1 }, uCityY: { value: 1 },
-    uRoadA: { value: 0 },
-    uDotsA: { value: 0 },
-    uSubA: { value: 0 }, uXray: { value: 0.22 },
-    uMallA: { value: 0 },
-    uRouteA: { value: 0 }, uRouteP: { value: 0 },
+    // エリア共通（エリアごとの出し入れは scene.ts の areaU）
+    uCityY: { value: 1 }, uXray: { value: 0.22 },
+    // 道のり（uRouteP は通し距離 m）・地下鉄の地表線・目印・歩く人の輪
+    uRouteA: { value: 0 }, uRouteP: { value: 0 }, uRouteFar: { value: 1e7 }, uRailRibbonA: { value: 1 }, uTerrA: { value: 0 }, uSurfA: { value: 0 }, uMarkA: { value: 0 }, uRunnerA: { value: 0 },
     uCrowdA: { value: 0 }, uRunner: { value: new THREE.Vector3() },
-    uGroundA: { value: 0 },
     // カメラのそばの建物を切り抜く（低空追尾でビルの中に入っても前が見えるように）
-    uCam: { value: new THREE.Vector3() }, uCut: { value: 0 },
+    uCam: { value: new THREE.Vector3() }, uTgt: { value: new THREE.Vector3() }, uCut: { value: 0 },
   };
 }
 export type U = ReturnType<typeof createU>;
