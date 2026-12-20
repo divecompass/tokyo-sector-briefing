@@ -208,3 +208,4 @@ body.capture #msg { display: none; }
   #loadpanel li { grid-template-columns: 1.4em 1fr 3.5em; }
   #loadpanel li .d { grid-column: 2 / 4; grid-row: 2; }
 }
+.st-only[hidden] { display: none !important; }

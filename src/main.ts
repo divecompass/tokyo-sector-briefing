@@ -556,8 +556,9 @@ async function stationFor(school: Place): Promise<Place & { lines: string[]; dis
 }
 
 function showStation(text: string) {
-  $('#intro-station').textContent = text;
   $('#q-station .st-text').textContent = text;
+  // 駅は入力欄ではないので、学校を選ぶまでは出さない
+  document.querySelectorAll<HTMLElement>('#search .st-only').forEach((el) => (el.hidden = !text));
 }
 
 /** 中学校（一覧から決まったもの）で生成。preset は共有リンクから */
