@@ -46,11 +46,31 @@ controls.enabled = false;
 controls.enableDamping = true;
 controls.maxDistance = 6000;
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
+/**
+ * 左のパネルで隠れる分だけ、映像の中心を右へずらす（Google マップと同じく、見えている地図の真ん中に対象が来る）。
+ * パネルが無いとき（スマホ・ブラウザ録画中）はずらさない
+ */
+let panelShift = -1;
+function fitView(force = false) {
+  const el = document.getElementById('panel');
+  const r = el && getComputedStyle(el).display !== 'none' && innerWidth > 720 ? el.getBoundingClientRect() : null;
+  const shift = r ? Math.round(r.right) : 0;
+  if (!force && shift === panelShift) return;
+  panelShift = shift;
+  const W = innerWidth, H = innerHeight;
+  if (shift > 0) {
+    camera.aspect = (W + shift) / H;
+    camera.setViewOffset(W + shift, H, 0, 0, W, H);
+  } else {
+    camera.aspect = W / H;
+    camera.clearViewOffset();
+  }
   camera.updateProjectionMatrix();
+}
+addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
+  fitView(true);
 });
 
 // ---------------- 状態 ----------------
@@ -321,6 +341,7 @@ function frame() {
   step();
 }
 function step() {
+  fitView();
   const nowMs = performance.now();
   const dt = fixedTime != null ? 0 : Math.min(0.1, (nowMs - prevFrame) / 1000);
   prevFrame = nowMs;
