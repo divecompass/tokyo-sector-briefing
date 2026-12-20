@@ -47,5 +47,5 @@ export const CUES: { t: number; kind: 'cut' | 'beep' | 'lock' | 'scan' | 'vision
   { t: 46, kind: 'beep' }, { t: 48.5, kind: 'down' }, { t: 52, kind: 'cut' },
   { t: 66, kind: 'cut' }, { t: 67, kind: 'up' }, { t: 75.6, kind: 'up' },
   { t: 76, kind: 'cut' }, { t: 80.5, kind: 'vision' }, { t: 83, kind: 'vision' }, { t: 85.5, kind: 'vision' }, { t: 87, kind: 'lock' },
-  { t: 88, kind: 'cut' }, { t: 100, kind: 'cut' }, { t: 108, kind: 'beep' }, { t: 111.2, kind: 'off' },
+  { t: 88, kind: 'cut' }, { t: 88.6, kind: 'lock' }, { t: 94, kind: 'scan' }, { t: 100, kind: 'cut' }, { t: 108, kind: 'beep' }, { t: 111.2, kind: 'off' },
 ];
