@@ -28,6 +28,8 @@ export interface HudFrame {
   /** 「Found it.」の紹介場面（目標の学校：大きな名前・SPECTRAL ID の窓・TGT LOCK の行） */
   objective?: {
     t: number; a: number; en: string; address: string; code: string; src: string;
+    /** いまのページの判子（MUST TRY のような枠つきの文字） */
+    stamp?: { text: string; t: number; k: number }; stamps?: string[];
     aerial: Aerial | null; views: HTMLCanvasElement[]; radar: number[]; radarLabels: string[];
     contour: [number, number, number, number][]; contourR: number;
     site: { k: string; v: number; max: number; unit: string }[]; waypoints: Waypoint[];
@@ -455,7 +457,7 @@ function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['obj
   const A1 = accent(); // OBJECTIVE
   const A2 = accent(); // 写真のロック枠
   const A3 = accent(); // VISUAL のロック枠
-  const A4 = accent(); // 区画の目印
+  const A4 = accent(); // いまのページの判子
 
   // ---- 上端：出典 ----
   text(g, o.src, 80, 50, 14, PALETTE.dim, 'left', on(0));
@@ -577,7 +579,7 @@ function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['obj
     if (!ae) return;
     photo(ae.segment, x, y, w, h);
     const s = Math.max(w / 480, h / 300), ox = x + (w - 480 * s) / 2, oy = y + (h - 300 * s) / 2;
-    g.fillStyle = A4;
+    g.fillStyle = PALETTE.pale;
     ae.marks.forEach(([mx, my], i) => { if (t > 1.2 + i * 0.12) { g.globalAlpha = a * 0.85; g.fillRect(ox + mx * 480 * s - 7, oy + my * 300 * s - 7, 14, 14); } });
     g.globalAlpha = a;
   });
@@ -610,5 +612,28 @@ function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['obj
       text(g, w.label.slice(0, 22), 140, y, 14, PALETTE.line, 'left', al);
       text(g, w.status, 600, y, 13, w.status === 'LOCK' ? PALETTE.line : PALETTE.dim, 'right', al);
     });
+  }
+  // ---- 判子：ページごとに 1 つ。いまのページは強調色、前の 3 つは白で残す ----
+  if (o.stamp && o.stamps) {
+    const slots: [number, number][] = [[460, 760], [1515, 655], [1515, 735], [1515, 815]];
+    for (let j = Math.max(0, o.stamp.k - 3); j <= o.stamp.k; j++) {
+      const cur = j === o.stamp.k, st = cur ? o.stamp.t : 9;
+      const [sx, sy] = slots[j % 4];
+      const pop = 1 + Math.max(0, 0.18 - st) * 1.6;
+      const flick = cur && st < 0.25 && frame % 3 === 0 ? 0.4 : 1;
+      const label = o.stamps[j];
+      g.save();
+      g.translate(sx, sy); g.scale(pop, pop);
+      g.font = `700 34px ${FONT}`;
+      const tw = [...label].reduce((p2, c) => p2 + g.measureText(c).width + 8, -8);
+      const bw = tw + 56, bh = 64;
+      g.globalAlpha = 0.85 * a * flick; g.fillStyle = '#03060a'; g.fillRect(-bw / 2, -bh / 2, bw, bh);
+      g.globalAlpha = a * flick; g.strokeStyle = cur ? A4 : PALETTE.line; g.lineWidth = 3; g.strokeRect(-bw / 2, -bh / 2, bw, bh);
+      g.fillStyle = cur ? A4 : '#f4f7fa'; g.textAlign = 'left'; g.textBaseline = 'middle';
+      let xx = -tw / 2;
+      for (const c of label) { g.fillText(c, xx, 2); xx += g.measureText(c).width + 8; }
+      g.restore();
+    }
+    g.globalAlpha = 1; g.textBaseline = 'alphabetic';
   }
 }
