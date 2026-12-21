@@ -2,6 +2,7 @@
 // 読みにくい文字の背後は、地図側だけを局所的に暗く落とす（放射グラデーション）。
 // 強調色（橙）は 1 画面 4 か所まで：accent() が数え、5 か所目からは白で描く（Recipe 05）。
 import { PALETTE } from './materials';
+import type { Aerial } from './aerial';
 
 export const W = 1920, H = 1080;
 const FONT = "'Share Tech Mono', ui-monospace, monospace";
@@ -25,7 +26,12 @@ export interface HudFrame {
   sceneAccents?: number; // 3D 側で使っている強調色の数（通学路など）
   dash?: Dash; dashT?: number;
   /** 「Found it.」の紹介場面（目標の学校：大きな名前・SPECTRAL ID の窓・TGT LOCK の行） */
-  objective?: { t: number; a: number; name: string; en?: string; views: HTMLCanvasElement[]; lock: string[]; card: [string, string][] };
+  objective?: {
+    t: number; a: number; en: string; address: string; code: string; src: string;
+    aerial: Aerial | null; views: HTMLCanvasElement[]; radar: number[]; radarLabels: string[];
+    contour: [number, number, number, number][]; contourR: number;
+    site: { k: string; v: number; max: number; unit: string }[]; waypoints: Waypoint[];
+  };
   /** 画面左のパネルに計器の文字を出すとき（地図の上には目印と字幕だけ描く） */
   panel?: boolean;
   chart?: { a: number; rows: { name: string; jp: string; v: number; target?: boolean; top?: boolean }[]; title: string };
@@ -88,10 +94,11 @@ export function drawHud(g: CanvasRenderingContext2D, f: HudFrame) {
   accentUsed = f.sceneAccents ?? 0;
   g.clearRect(0, 0, W, H);
   if (f.dash) drawDash(g, f.dash, f.dashT ?? 0, f);
+  const obj = !!f.objective && f.objective.a > 0.5;
   if (f.objective && f.objective.a > 0) drawObjective(g, f.objective, f.frame);
   const A = f.fold;
   // ---- 地図上のラベル ----
-  if (!f.dash)
+  if (!f.dash && !obj)
     for (const l of f.labels) {
       const size = l.size ?? 17;
       g.font = `${size}px ${FONT}`;
@@ -131,6 +138,12 @@ export function drawHud(g: CanvasRenderingContext2D, f: HudFrame) {
   if (f.panel) {
     drawSub(g, f);
     if (f.chart && f.chart.a > 0 && !f.dash) drawChart(g, f.chart);
+    return;
+  }
+  if (obj) {
+    // 紹介場面：計器は紹介の画面が持つので、字幕と通信ログだけ
+    const subH = drawSub(g, f);
+    if (f.rx) text(g, `■ RX  ${f.rx.slice(0, Math.floor(f.rxT * 48))}`, W / 2, H - M - 8 - subH, 17, PALETTE.pale, 'center', A);
     return;
   }
   if (f.dash) {
@@ -396,65 +409,206 @@ export function thermalColor(v: number) {
 
 /** 目標の紹介：YouTube のリファレンス（OBJECTIVE ＋ 名前 ＋ SPECTRAL ID の窓 ＋ TGT LOCK）と同じ組み方。中身はすべてオープンデータの実際の 3D とデータ */
 function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['objective']>, frame: number) {
-  const a = o.a, t = o.t;
-  // 背景の 3D を暗く落とす
-  g.globalAlpha = 0.55 * a; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
-  // 中央：O B J E C T I V E と学校名（字間を広げて 1 文字ずつ出す）
-  const spaced = (s: string, x: number, y: number, size: number, font: string, color: string, gap: number, n: number) => {
-    g.font = `${font === 'jp' ? '700 ' : ''}${size}px ${font === 'jp' ? JP : FONT}`;
-    const chars = [...s];
-    const ws = chars.map((c) => g.measureText(c).width);
-    const total = ws.reduce((p, w) => p + w, 0) + gap * (chars.length - 1);
-    let xx = x - total / 2;
-    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = color;
-    chars.forEach((c, i) => { if (i < n) { g.globalAlpha = a; g.fillText(c, xx, y); } xx += ws[i] + gap; });
+  const a = o.a, t = o.t, ae = o.aerial;
+  const on = (d: number, k = 4) => Math.min(1, Math.max(0, (t - d) * k)) * a;
+  // 背景：3D をほぼ落とし、英語名の頭文字を大きな輪郭文字で敷く
+  g.globalAlpha = 0.86 * a; g.fillStyle = '#03060a'; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+  {
+    const big = o.en.replace(/[^A-Z]/g, '').slice(0, 3);
+    g.font = `700 760px ${JP}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.globalAlpha = 0.07 * a; g.strokeStyle = PALETTE.line; g.lineWidth = 2;
+    g.strokeText(big, W / 2 + Math.sin(t * 0.3) * 20, H - 120);
     g.globalAlpha = 1;
-    return total;
+  }
+  // 窓：薄い枠＋四隅のかぎ＋見出し。中身は開きながら出す
+  const win = (x: number, y: number, w: number, h: number, name: string, num: string, d: number, paint: (x: number, y: number, w: number, h: number, p: number) => void) => {
+    const p = on(d, 3);
+    if (p <= 0) return;
+    g.globalAlpha = p * 0.6; g.strokeStyle = PALETTE.dim; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    g.globalAlpha = p; g.strokeStyle = PALETTE.line;
+    for (const [sx, sy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const cx = x + sx * w, cy = y + sy * h, dx = sx ? -10 : 10, dy = sy ? -10 : 10;
+      g.beginPath(); g.moveTo(cx + dx, cy); g.lineTo(cx, cy); g.lineTo(cx, cy + dy); g.stroke();
+    }
+    g.save();
+    const oh = h * Math.min(1, p * 1.2);
+    g.beginPath(); g.rect(x + 1, y + (h - oh) / 2, w - 2, oh); g.clip();
+    g.globalAlpha = p;
+    paint(x, y, w, h, Math.min(1, Math.max(0, (t - d) / 1.4)));
+    // 走査線
+    g.globalAlpha = 0.16 * p; g.fillStyle = '#000';
+    for (let yy = y + ((frame >> 1) % 3); yy < y + h; yy += 3) g.fillRect(x, yy, w, 1);
+    // 見出しの帯（写真の上でも読めるように）
+    g.globalAlpha = 0.72 * p; g.fillStyle = '#03060a'; g.fillRect(x, y, w, 24);
+    g.restore();
+    g.globalAlpha = 1;
+    text(g, name, x + 9, y + 17, 12, PALETTE.pale, 'left', p);
+    if (num) text(g, num, x + w - 9, y + 17, 12, PALETTE.dim, 'right', p);
   };
-  const cx = W / 2 + 120;
-  spaced('OBJECTIVE', cx, 410, 40, 'mono', accent(), 26, Math.floor(t * 14));
-  const nn = [...o.name].length;
-  const size = nn > 12 ? 48 : 60;
-  shade(g, cx, 470, 1000, 140, 0.6 * a);
-  spaced(o.name, cx, 490, size, 'jp', '#f4f7fa', nn > 12 ? 10 : 18, Math.floor(Math.max(0, t - 0.5) * 12));
-  if (o.en) spaced(o.en, cx, 540, 20, 'mono', PALETTE.pale, 10, Math.floor(Math.max(0, t - 1.2) * 30));
-  // 左：SPECTRAL ID の窓（実際の 3D から撮った 3 アングルを順に映す）
-  const x = 70, y = 250, w = 580, h = 380;
-  const k = Math.min(o.views.length - 1, Math.floor(t / 1.8) % Math.max(1, o.views.length));
-  const open = Math.min(1, Math.max(0, (t - 0.2) * 3));
-  g.save();
-  g.beginPath(); g.rect(x, y + (h * (1 - open)) / 2, w, h * open); g.clip();
-  g.globalAlpha = a; g.fillStyle = '#05080c'; g.fillRect(x, y, w, h);
-  img(g, o.views[k], x, y, w, h);
-  // 走査線と、上から下へ動く読み取りの線
-  g.globalAlpha = 0.18 * a; g.fillStyle = '#000';
-  for (let yy = y + ((frame >> 1) % 4); yy < y + h; yy += 4) g.fillRect(x, yy, w, 1);
-  const sy = y + ((t * 160) % h);
-  g.globalAlpha = 0.5 * a; g.fillStyle = PALETTE.line; g.fillRect(x, sy, w, 1.5);
-  g.restore();
-  g.globalAlpha = a; g.strokeStyle = PALETTE.line; g.lineWidth = 1.5; g.strokeRect(x, y, w, h);
-  // 寄っていく四角（ロック）
-  const lk = Math.min(1, Math.max(0, (t - 0.8) / 1.2));
-  const bw = w * (0.9 - 0.45 * lk), bh = h * (0.9 - 0.45 * lk);
-  g.strokeStyle = accent(); g.lineWidth = 2;
-  g.strokeRect(x + w / 2 - bw / 2 + 40 * lk, y + h / 2 - bh / 2 - 20 * lk, bw, bh);
-  g.globalAlpha = 1;
-  text(g, 'SPECTRAL ID', x + 10, y + 22, 15, PALETTE.line, 'left', a);
-  text(g, `VIEW 0${k + 1} // ${['TOP', 'OBLIQUE', 'CLOSE'][k] ?? ''}`, x + w - 10, y + 22, 13, PALETTE.pale, 'right', a);
-  // 窓の下：データの行
-  o.card.forEach(([kk, v], i) => {
-    const yy = y + h + 34 + i * 26;
-    const on = Math.min(1, Math.max(0, (t - 1 - i * 0.25) * 4)) * a;
-    text(g, kk, x, yy, 14, PALETTE.dim, 'left', on);
-    jp(g, v, x + 120, yy, 16, PALETTE.line, 'left', on);
+  const photo = (c: HTMLCanvasElement | undefined, x: number, y: number, w: number, h: number) => { if (c) img(g, c, x, y, w, h); };
+  const cross = (cx: number, cy: number, r: number, color: string) => {
+    g.strokeStyle = color; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(cx - r * 1.6, cy); g.lineTo(cx + r * 1.6, cy); g.moveTo(cx, cy - r * 1.6); g.lineTo(cx, cy + r * 1.6); g.stroke();
+  };
+  const views3d = o.views;
+  const A1 = accent(); // OBJECTIVE
+  const A2 = accent(); // 写真のロック枠
+  const A3 = accent(); // VISUAL のロック枠
+  const A4 = accent(); // 区画の目印
+
+  // ---- 上端：出典 ----
+  text(g, o.src, 80, 50, 14, PALETTE.dim, 'left', on(0));
+  // ---- 左上：TARGET と番号 ----
+  text(g, 'TARGET', 80, 92, 18, PALETTE.pale, 'left', on(0.05));
+  text(g, o.code, 80, 140, 50, '#f4f7fa', 'left', on(0.1));
+
+  // ---- 左：SPECTRAL ID（空中写真 z18。上に倍率違いの写真の列） ----
+  win(36, 160, 580, 400, 'SPECTRAL ID', ae ? `Z18 // ${ae.mpp.toFixed(2)} M/PX` : 'PLATEAU 3D', 0.1, (x, y, w, h, p) => {
+    g.fillStyle = '#05080c'; g.fillRect(x, y, w, h);
+    photo(ae ? ae.z18 : views3d[0], x, y, w, h);
+    // 上の列：倍率違いの写真と 3D（順に光る）
+    const thumbs = [ae?.z16, ae?.z17, views3d[0], views3d[1], views3d[2]].filter(Boolean) as HTMLCanvasElement[];
+    const tw = (w - 20) / thumbs.length, th = 64;
+    const k = Math.floor(t / 0.8) % thumbs.length;
+    thumbs.forEach((c, i) => {
+      const xx = x + 10 + i * tw, yy = y + 28;
+      g.globalAlpha = a * Math.min(1, p * 3);
+      photo(c, xx + 2, yy, tw - 4, th);
+      g.strokeStyle = i === k ? '#f4f7fa' : PALETTE.dim; g.lineWidth = i === k ? 2 : 1; g.strokeRect(xx + 2, yy, tw - 4, th);
+    });
+    g.globalAlpha = a;
+    // 学校（写真の真ん中）に寄っていくロック枠
+    const lk = Math.min(1, Math.max(0, (t - 0.6) / 1.1));
+    const bw = w * (0.7 - 0.45 * lk), bh = (h - 110) * (0.7 - 0.4 * lk);
+    const cx = x + w / 2, cy = y + h / 2; // 写真は学校が真ん中
+    g.strokeStyle = A2; g.lineWidth = 2; g.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+    cross(cx, cy, 16, A2);
+    // 上から下へ動く読み取りの線
+    g.globalAlpha = 0.45 * a; g.fillStyle = PALETTE.line; g.fillRect(x, y + 110 + ((t * 140) % (h - 110)), w, 1.5);
   });
-  // 右：TGT LOCK
-  const rx = W - 120;
-  shade(g, rx - 160, 390, 420, 200, 0.5 * a);
-  o.lock.forEach((s2, i) => {
-    const on = Math.min(1, Math.max(0, (t - 0.6 - i * 0.3) * 4)) * a;
-    if (i === 0) text(g, s2, rx, 330, 20, accent(), 'right', on);
-    else if (/[^\x00-\x7f]/.test(s2)) jp(g, s2, rx, 330 + i * 30, 18, PALETTE.line, 'right', on);
-    else text(g, s2, rx, 330 + i * 30, 18, PALETTE.line, 'right', on);
+
+  // ---- 上中央：PALETTE（写真の多い色）と HALFTONE ----
+  win(640, 64, 340, 130, 'PALETTE', ae ? `${ae.palette.length} TONES` : '', 0.3, (x, y, w, h, p) => {
+    if (!ae) return;
+    const bw = (w - 20) / ae.palette.length;
+    ae.palette.forEach((c, i) => { g.fillStyle = c; g.fillRect(x + 10 + i * bw, y + 28, bw - 3, (h - 62) * Math.min(1, p * 2 - i * 0.08)); });
+    text(g, `DOMINANT ${ae.dominant.toUpperCase()}  GREEN ${(ae.green * 100).toFixed(1)}%`, x + 10, y + h - 12, 12, PALETTE.dim);
   });
+  win(1000, 64, 360, 130, 'HALFTONE', 'Z17', 0.4, (x, y, w, h) => photo(ae ? ae.halftone : views3d[0], x, y, w, h));
+
+  // ---- 中央：OBJECTIVE ／ 英語名（大きく）／ 住所（小さく） ----
+  {
+    const cx = 1000, x0 = 640, x1 = 1360, mw = x1 - x0;
+    const spaced = (s: string, y: number, size: number, font: string, color: string, gap: number, n: number, al: number) => {
+      g.font = font.replace('$', String(size));
+      const chars = [...s];
+      const ws = chars.map((c) => g.measureText(c).width);
+      const total = ws.reduce((p2, w2) => p2 + w2, 0) + gap * (chars.length - 1);
+      let xx = cx - total / 2;
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = color;
+      chars.forEach((c, i) => { if (i < n) { g.globalAlpha = al; g.fillText(c, xx, y); } xx += ws[i] + gap; });
+      g.globalAlpha = 1;
+      return total;
+    };
+    const fit = (s: string, size: number, font: string, gap: number) => { g.font = font.replace('$', String(size)); return g.measureText(s).width + gap * ([...s].length - 1); };
+    shade(g, cx, 330, 900, 260, 0.7 * a);
+    spaced('OBJECTIVE', 250, 34, `$px ${FONT}`, A1, 18, Math.floor(t * 16), a);
+    // 名前は 1 行で入る大きさに。長いときは 2 行に折る
+    const F = `700 $px ${JP}`;
+    const words = o.en.split(' ');
+    let lines = [o.en], size = 112;
+    while (size > 56 && fit(o.en, size, F, size * 0.08) > mw) size -= 4;
+    if (size <= 56 && words.length > 1) {
+      let best = 1, bd = Infinity;
+      for (let i = 1; i < words.length; i++) { const d = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length); if (d < bd) { bd = d; best = i; } }
+      lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+      size = 100;
+      while (size > 40 && Math.max(...lines.map((l) => fit(l, size, F, size * 0.08))) > mw) size -= 4;
+    }
+    const n = Math.floor(Math.max(0, t - 0.35) * 22);
+    let used = 0;
+    const lh = size * 1.05, y0 = 380 - ((lines.length - 1) * lh) / 2;
+    lines.forEach((l, i) => { spaced(l, y0 + i * lh, size, F, '#f4f7fa', size * 0.08, Math.max(0, n - used), a); used += [...l].length; });
+    // 住所（小さく、字間を広げて。長いときは 2 行）
+    const AF = `$px ${FONT}`;
+    let as = 20, al = [o.address];
+    if (fit(o.address, as, AF, 4) > mw) { const k = o.address.indexOf(', ', Math.floor(o.address.length / 2) - 6); al = k > 0 ? [o.address.slice(0, k + 1), o.address.slice(k + 2)] : [o.address]; }
+    while (as > 13 && Math.max(...al.map((l) => fit(l, as, AF, 4))) > mw) as--;
+    const ay = y0 + (lines.length - 1) * lh + 56;
+    al.forEach((l, i) => spaced(l, ay + i * (as + 10), as, AF, PALETTE.pale, 4, Math.floor(Math.max(0, t - 0.9) * 70), a));
+  }
+
+  // ---- 右上：VISUAL（PLATEAU の 3D。3 アングルを順に） ----
+  {
+    const k = Math.floor(t / 1.6) % Math.max(1, views3d.length);
+    win(1380, 64, 500, 310, 'VISUAL', `PLATEAU 3D // VIEW 0${k + 1}`, 0.25, (x, y, w, h) => {
+      g.fillStyle = '#05080c'; g.fillRect(x, y, w, h);
+      photo(views3d[k], x, y, w, h);
+      const lk = Math.min(1, Math.max(0, (t - 1) / 1));
+      const bw = w * (0.7 - 0.3 * lk), bh = h * (0.7 - 0.3 * lk);
+      g.strokeStyle = A3; g.lineWidth = 2; g.strokeRect(x + w / 2 - bw / 2, y + h / 2 - bh / 2, bw, bh);
+      cross(x + w / 2, y + h / 2, 12, A3);
+    });
+  }
+
+  // ---- 右中：POP VECTOR（8 方位の人口）と SITE MATRIX（実データの行） ----
+  win(1380, 390, 240, 230, 'POP VECTOR', '500M MESH', 0.6, (x, y, w, h, p) => radar(g, o.radar, o.radarLabels, x + 10, y + 26, w - 20, h - 34, p));
+  win(1636, 390, 244, 230, 'SITE MATRIX', '', 0.7, (x, y, w, h, p) => {
+    const rh = (h - 34) / Math.max(1, o.site.length);
+    o.site.forEach((r, i) => {
+      const yy = y + 34 + i * rh;
+      text(g, r.k, x + 10, yy + 10, 11, PALETTE.line);
+      g.fillStyle = PALETTE.dim; g.fillRect(x + 92, yy + 4, 100, 5);
+      g.fillStyle = PALETTE.pale; g.fillRect(x + 92, yy + 4, 100 * Math.min(1, r.v / r.max) * p, 5);
+      const v = r.unit === '%' ? r.v.toFixed(1) : fmtInt(Math.round(r.v));
+      text(g, `${v}${r.unit}`, x + w - 8, yy + 10, 11, PALETTE.dim, 'right');
+    });
+  });
+
+  // ---- 左下：MAG ×4（写真の真ん中を拡大） ----
+  win(36, 580, 250, 300, 'MAG x4', ae ? 'Z18' : '', 0.8, (x, y, w, h) => {
+    g.fillStyle = '#05080c'; g.fillRect(x, y, w, h);
+    photo(ae ? ae.mag : views3d[2], x, y, w, h);
+    cross(x + w / 2, y + h / 2, 22, PALETTE.line);
+  });
+  // ---- 下中央：EDGE / 3D CLOSE / GRAIN / SURFACE ----
+  win(306, 580, 310, 300, 'SEGMENT', ae ? `${ae.marks.length} REGIONS` : '', 0.9, (x, y, w, h) => {
+    if (!ae) return;
+    photo(ae.segment, x, y, w, h);
+    const s = Math.max(w / 480, h / 300), ox = x + (w - 480 * s) / 2, oy = y + (h - 300 * s) / 2;
+    g.fillStyle = A4;
+    ae.marks.forEach(([mx, my], i) => { if (t > 1.2 + i * 0.12) { g.globalAlpha = a * 0.85; g.fillRect(ox + mx * 480 * s - 7, oy + my * 300 * s - 7, 14, 14); } });
+    g.globalAlpha = a;
+  });
+  win(640, 590, 350, 210, 'EDGE // SOBEL', 'Z18', 1.0, (x, y, w, h) => photo(ae ? ae.edge : views3d[2], x, y, w, h));
+  win(1010, 590, 350, 210, 'DEPTH // PLATEAU 3D', 'CLOSE', 1.1, (x, y, w, h) => { g.fillStyle = '#05080c'; g.fillRect(x, y, w, h); photo(views3d[2], x, y, w, h); });
+  win(640, 816, 350, 140, 'GRAIN MAP', 'Z16', 1.2, (x, y, w, h) => photo(ae ? ae.grain : views3d[0], x, y, w, h));
+  win(1010, 816, 350, 140, 'SURFACE', 'Z16', 1.3, (x, y, w, h) => photo(ae ? ae.z16 : views3d[1], x, y, w, h));
+  // ---- 右下：HIST LUMA と CONTOUR ----
+  win(1380, 640, 500, 170, 'HIST LUMA', ae ? `MEAN ${ae.mean.toFixed(0)}` : '', 1.4, (x, y, w, h, p) => {
+    if (!ae) return;
+    bars(g, ae.hist, x + 10, y + 28, w - 20, h - 40, p, true);
+    const mx = x + 10 + ((w - 20) * ae.mean) / 256;
+    g.strokeStyle = '#f4f7fa'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(mx, y + 28); g.lineTo(mx, y + h - 10); g.stroke();
+  });
+  win(1380, 826, 500, 130, 'CONTOUR // GSI DEM', `R ${o.contourR / 1000}KM`, 1.5, (x, y, w, h, p) => {
+    g.strokeStyle = PALETTE.pale; g.lineWidth = 1; g.globalAlpha = 0.8 * p * a; g.beginPath();
+    const s = Math.max(w, h) / (2 * o.contourR);
+    for (const [p1, p2, p3, p4] of o.contour) { g.moveTo(x + w / 2 + p1 * s, y + h / 2 + p2 * s); g.lineTo(x + w / 2 + p3 * s, y + h / 2 + p4 * s); }
+    g.stroke(); g.globalAlpha = a;
+    cross(x + w / 2, y + h / 2, 5, PALETTE.line);
+  });
+
+  // ---- 左下：WAYPOINTS ----
+  {
+    const wp = o.waypoints.slice(-5), y0 = 920;
+    text(g, 'WAYPOINTS', 80, y0 - 14, 15, PALETTE.pale, 'left', on(0.5));
+    wp.forEach((w, i) => {
+      const y = y0 + 10 + i * 22, al = on(0.6 + i * 0.1);
+      text(g, '--:--', 80, y, 14, PALETTE.dim, 'left', al);
+      text(g, w.label.slice(0, 22), 140, y, 14, PALETTE.line, 'left', al);
+      text(g, w.status, 600, y, 13, w.status === 'LOCK' ? PALETTE.line : PALETTE.dim, 'right', al);
+    });
+  }
 }

@@ -1,7 +1,8 @@
 // 東京都の中学校一覧（国土数値情報 学校データ P29 令和5年度から作った同梱ファイル）。
 // 学校名は地図検索サービスではなく、この一覧から決める（別の学校に化けないようにするため）。
 
-export interface School { n: string; a: string; k: string; c: [number, number] }
+/** e=英語名（「中学校」などを除いた本体）, ek=種別の英語, ea=英語住所, z=郵便番号（scripts/build-school-en.py） */
+export interface School { n: string; a: string; k: string; c: [number, number]; e?: string; ek?: string; ea?: string; z?: string }
 interface SchoolFile { source: string; schools: School[] }
 
 let cache: Promise<School[]> | null = null;

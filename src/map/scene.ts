@@ -12,7 +12,7 @@ export const VEX = 3; // 等高線の縦強調（ALT ×3）
 export const POP_M = 0.12; // 人口柱の高さ（m / 人）
 
 export interface Target {
-  school: { name: string; ward: string; kind: string; address: string; lat: number; lng: number; x: number; z: number; idx: number };
+  school: { name: string; ward: string; kind: string; address: string; en: string; addressEn: string; lat: number; lng: number; x: number; z: number; idx: number };
   station: { name: string; lat: number; lng: number; x: number; z: number; lines: string[] };
 }
 

@@ -17,6 +17,7 @@ import { drawHud, fmtInt, W, H, type HudFrame, type Label, type Dash, type Waypo
 import { PHASES, PACE, phaseAt, FPS, DURATION } from './timeline';
 import { wardEn, type Wide } from './datasets';
 import type { Corridor } from './corridor';
+import type { Aerial } from './aerial';
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const ss = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -40,6 +41,10 @@ export class Film {
   private final: ShaderPass;
   b: Built;
   dash: Dash | null = null;
+  /** 学校の空中写真（国土地理院）。読めなかったときは null（3D の絵だけで紹介する） */
+  aerial: Aerial | null = null;
+  /** 紹介場面の SITE MATRIX（学校のまわりの実データ） */
+  site: { k: string; v: number; max: number; unit: string }[] = [];
   private hdgTab: number[] = []; // 通し距離 10m ごとの進行方向（度）
   private pace: { t0: number; t1: number; s0: number; s1: number; mode: string }[] = [];
   private wardCentroid = new Map<number, THREE.Vector3>();
@@ -663,12 +668,13 @@ export class Film {
       fold: t < 108.5 ? 1 : 1 - ss(108.5, 109.3, t),
       dash: ph.key === 'punch' && t >= 94 && this.dash ? this.dash : undefined, dashT: t - 94,
       objective: ph.key === 'punch' && t < 94 && this.dash ? {
-        t: t - 88.4, a: ss(88.4, 88.9, t) * (1 - ss(93.6, 94, t)), name: S.school, en: S.demo ? S.schoolEn : undefined, views: this.dash.views,
-        lock: ['TGT LOCK', S.school, `${wardEn(T.school.ward)} // ${T.school.ward}`, T.school.kind, 'ROUTE COMPLETE'],
-        card: [
-          ['ADDRESS', T.school.address], ['NEAREST', `${LZ.to.n}駅から歩いて ${fmtInt(Math.round(walk2 / 10) * 10)}m`],
-          ['JOURNEY', `${S.entry.ja}から ${km(J.total)}km`], ['SOURCE', '国土数値情報 学校データ（P29）／ 3D は PLATEAU・地理院'],
-        ],
+        t: t - 88.4, a: ss(88.4, 88.9, t) * (1 - ss(93.6, 94, t)),
+        en: (T.school.en || S.schoolEn).toUpperCase(),
+        address: (T.school.addressEn || T.school.address).toUpperCase(),
+        code: `JHS-${String(T.school.idx + 1).padStart(3, '0')}`,
+        src: `■ SRC GSI SEAMLESS AERIAL PHOTO // ${plateau} // MLIT KSJ P29 // JAPAN POST ZIP — PROCESSED`,
+        aerial: this.aerial, views: this.dash.views, radar: this.dash.radar, radarLabels: this.dash.radarLabels,
+        contour: this.dash.contour, contourR: this.dash.contourR, site: this.site, waypoints,
       } : undefined,
       chart: ph.key === 'epi' ? this.chart(t) : undefined,
       sceneAccents: this.u.uRouteA.value > 0.05 && !(t >= 88.4 && t < 100) ? 1 : 0,
@@ -857,6 +863,18 @@ export class Film {
     }
     // 学校の密度
     const density = [1, 2, 3].map((r) => ({ r, n: this.wide.schools.filter((s) => s.n !== T.school.name && dist(s.c) <= r * 1000).length }));
+    const popHere = near(T.school.lat, T.school.lng);
+    const sorted = [...hs].sort((a, c) => a - c);
+    const elev = J.ground(T.school.x, T.school.z) + this.worldMinOf();
+    this.site = [
+      { k: 'BLDG', v: hs.length, max: Math.max(hs.length, 4000), unit: '' },
+      { k: 'H MED', v: sorted[Math.floor(sorted.length / 2)] ?? 0, max: 60, unit: 'M' },
+      { k: 'H MAX', v: sorted[sorted.length - 1] ?? 0, max: 250, unit: 'M' },
+      { k: 'POP 500M', v: popHere, max: Math.max(popHere, 20000), unit: '' },
+      { k: 'JHS 1KM', v: density[0].n, max: Math.max(density[0].n, 12), unit: '' },
+      { k: 'ELEV', v: elev, max: Math.max(elev, 80), unit: 'M' },
+      ...(this.aerial ? [{ k: 'GREEN PX', v: this.aerial.green * 100, max: 100, unit: '%' }] : []),
+    ];
     const S = J.sc;
     const card: [string, string][] = [
       ['NAME', T.school.name], ['WARD', T.school.ward], ['LAT', T.school.lat.toFixed(5)], ['LNG', T.school.lng.toFixed(5)],

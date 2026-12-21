@@ -11,6 +11,7 @@ import { encodeWav } from '../audio';
 import { MAP_SERVICE } from '../service';
 import { cacheGet, cachePut } from '../cache';
 import { inTokyo } from '../geo';
+import { loadAerial } from './aerial';
 import { loadSchools, searchSchools, norm, type School } from '../schools';
 import { loadWide, wardOf, wardEn } from './datasets';
 import { Film } from './film';
@@ -124,7 +125,7 @@ async function prepare(opt: { school?: string; from?: string } = {}) {
     if (!segs) throw new Error(`${board}駅から${goalSt}駅までの線路がつながりません`);
     const bl = stationLL(n02, board)!;
     const ward = wardOf(school.a);
-    sc = customScenario({ school: schoolName, ward, wardEn: wardEn(ward), idx: Math.max(0, wide.schools.indexOf(school)), sea: !from, entryName: board, entry: { lat: segs[0].path[0][1], lng: segs[0].path[0][0] }, segs });
+    sc = customScenario({ school: schoolName, schoolEn: school.e ? `${school.e} ${(school.ek ?? '').replace('Junior High School', 'Junior High')}`.trim().toUpperCase() : 'TARGET SCHOOL', ward, wardEn: wardEn(ward), idx: Math.max(0, wide.schools.indexOf(school)), sea: !from, entryName: board, entry: { lat: segs[0].path[0][1], lng: segs[0].path[0][0] }, segs });
     const gl = { lat: segs[segs.length - 1].path[segs[segs.length - 1].path.length - 1][1], lng: segs[segs.length - 1].path[segs[segs.length - 1].path.length - 1][0] };
     const d = Math.hypot((lat - gl.lat) * 111000, (lng - gl.lng) * 91000);
     const gCenter = { lat: (lat + gl.lat) / 2, lng: (lng + gl.lng) / 2 };
@@ -156,7 +157,7 @@ async function prepare(opt: { school?: string; from?: string } = {}) {
   const sbLat = gs ? gs.lat : goal.center.lat, sbLng = gs ? gs.lng : goal.center.lng;
   const [bx, bz] = frame.project(sbLat, sbLng);
   const target: Target = {
-    school: { name: school.n, ward: wardOf(school.a), kind: school.k, address: school.a, lat, lng, x: sx, z: sz, idx: Math.max(0, wide.schools.findIndex((s) => s.n === school.n)) },
+    school: { name: school.n, ward: wardOf(school.a), kind: school.k, address: school.a, en: school.e ?? '', addressEn: school.ea ?? '', lat, lng, x: sx, z: sz, idx: Math.max(0, wide.schools.findIndex((s) => s.n === school.n)) },
     station: { name: `${goalSt}駅`, lat: sbLat, lng: sbLng, x: bx, z: bz, lines: gs?.lines ?? [] },
   };
   status('道のりを組み立てています…');
@@ -168,6 +169,8 @@ async function prepare(opt: { school?: string; from?: string } = {}) {
   const [w, h] = SIZES[quality];
   film = new Film(canvas, frame, areas, wide, target, journey, corridor, worldMin, { plateau: !!goal.plateau, mall: !!goal.mall, gsiRoads: !!goal.gsiRoads }, { w, h });
   film.hudMode = captureMode ? 'full' : 'panel';
+  status('学校の空中写真を読み込んでいます…');
+  film.aerial = await loadAerial(lat, lng).catch(() => null);
   film.prepareDash();
   const pub = sc.published[0];
   credits = [

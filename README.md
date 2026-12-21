@@ -82,7 +82,7 @@ npm run preview    # dist/ を http://localhost:4173 で確認
 | 52〜66秒 | TUNNEL RUN | 大江戸線 → 六本木のホーム（公表値 地下42.3m・実線）→ 青山一丁目で半蔵門線 → 渋谷 | 一番深いのは六本木、地下42.3m。 |
 | 66〜76秒 | SUB-SURFACE | 渋谷駅のホームから地下街の階へ上がる（今いる階の線が明るくなる） | 地下の階を上がって、地上へ。 |
 | 76〜88秒 | SURFACE RUN | 地上を走って学校へ。FUI → THERMAL → NIGHT、残りの距離 | 後は走るわ。／Crowd everywhere.／Weaving through.／目標まで、あと○m。 |
-| 88〜94秒 | OBJECTIVE | 学校の紹介：OBJECTIVE と学校名、SPECTRAL ID の窓（実際の 3D の 3 アングル）、住所・最寄り駅からの距離・TGT LOCK（すべて P29 と道のりの実測） | Found it. 〇〇中学校. |
+| 88〜94秒 | OBJECTIVE | 学校の紹介：OBJECTIVE、英語の学校名（大きく）、英語の住所と郵便番号（小さく）。まわりに学校の空中写真（国土地理院 シームレス空中写真 z16〜18）と、写真から計算した窓（PALETTE・HALFTONE・MAG・SEGMENT・EDGE・GRAIN・HIST LUMA）、PLATEAU の 3D（VISUAL・DEPTH）、POP VECTOR・SITE MATRIX・CONTOUR。英語名・住所は scripts/build-school-en.py（郵便番号データのカナ＋自動ローマ字。直すときは public/static/school-en-fix.json） | Found it. 〇〇中学校. |
 | 94〜100秒 | ANALYSIS | 解析ウィンドウ 15 枚 | 解析の窓は15枚。 |
 | 100〜108秒 | EPILOGUE | 23 区の中学校数の比較 | 渋谷区の中学校は○校… |
 | 108〜113秒 | SHUTDOWN | 道のり全体を見渡して消灯 | 以上。いってらっしゃい。 |
