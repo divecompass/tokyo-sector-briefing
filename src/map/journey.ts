@@ -62,7 +62,7 @@ export function lineJa(line: string, op: string) {
 }
 
 /** 経路探索の結果から、任意の学校・出発駅のシナリオを作る（英語の駅名は持っていないので、駅名は日本語のまま） */
-export function customScenario(o: { school: string; ward: string; wardEn: string; idx: number; sea: boolean; entryName: string; entry: { lat: number; lng: number }; segs: RailSeg[] }): Scenario {
+export function customScenario(o: { school: string; schoolEn: string; ward: string; wardEn: string; idx: number; sea: boolean; entryName: string; entry: { lat: number; lng: number }; segs: RailSeg[] }): Scenario {
   const legs: RailLeg[] = o.segs.map((s) => {
     const sw = subwayInfo(s.line, s.op);
     const ja = lineJa(s.line, s.op);
@@ -71,7 +71,7 @@ export function customScenario(o: { school: string; ward: string; wardEn: string
   const passes = (n: string, line: string) => o.segs.some((s) => s.line === line && (s.from.n === n || s.to.n === n || s.via.some((v) => v.n === n)));
   return {
     demo: false, op: `SCH-${String(o.idx).padStart(4, '0')}`,
-    school: o.school, schoolEn: 'TARGET SCHOOL', sector: o.wardEn, sectorJa: o.ward,
+    school: o.school, schoolEn: o.schoolEn, sector: o.wardEn, sectorJa: o.ward,
     sea: o.sea ? TAKESHIBA.sea : null,
     entry: o.sea ? TAKESHIBA.entry : { ...o.entry, name: `${o.entryName}`, ja: `${o.entryName}駅` },
     legs, published: PUBLISHED.filter((p) => passes(p.n, p.line)),
