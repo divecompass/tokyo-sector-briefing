@@ -571,7 +571,7 @@ export class Film {
           [14, `LAYER 3 // STRUCTURES // ${fmtInt(c.structures)} BUILDINGS`], [16.5, `LAYER 4 // FOOT TRAFFIC // ${fmtInt(c.riders)} STATIONS // R 300 M // SIM`],
           [19.5, `OVERLAY 4 LAYERS // ${fmtInt(c.cells)} CELLS × 100 M`],
         ];
-        if (t > 17 && b.heatPeak) L(new THREE.Vector3(b.heatPeak.x, b.heatPeak.y * this.u.uHeatGrow.value, b.heatPeak.z), { text: `PEAK ${fmtInt(b.heatPeak.v)} /DAY`, jp: `${b.heatPeak.name}`, sub: 'S12 2023 // SIM' });
+        { const hpk = b.heatTarget ?? b.heatPeak; if (t > 17 && hpk) L(new THREE.Vector3(hpk.x, hpk.y * this.u.uHeatGrow.value, hpk.z), { text: `PEAK ${fmtInt(hpk.v)} /DAY`, jp: `${hpk.name}`, sub: 'S12 2023 // SIM' }); }
         if (t > 9.5) L(school, { text: 'TARGET', jp: T.school.name, lock: true, accent: true });
         break;
       }
@@ -750,7 +750,7 @@ export class Film {
     rail.sort((a, z) => a[0] - z[0]);
     const railRows: [number, number, string][] = rail.map(([a, x], i) => [Math.max(52.3, a), i + 1 < rail.length ? Math.max(52.5, rail[i + 1][0] - 0.2) : 65.8, x]);
     const list: [number, number, string][] = [
-      [3.2, 8.8, `作戦領域、東京。目標は${S.sectorJa}、${S.school}。`],
+      [3.2, 8.8, `Target: ${S.sectorJa}、${S.school}`],
       [9.2, 20.8, '地形、人口、建物、人の動き。4つを重ねるわ。'],
       [21.2, 25.3, '人も熱も薄い筋は、ここ。'],
       [25.5, 30.8, `熱の山のふもとが目標。正面からは入らないわ。この筋は${S.sea ? '海' : S.entry.ja}へ続く。`],

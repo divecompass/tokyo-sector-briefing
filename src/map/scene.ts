@@ -36,6 +36,8 @@ export interface Built {
   wards: { name: string; count: number }[];
   wardIdx: number; topWardIdx: number;
   heatPeak: { x: number; y: number; z: number; name: string; v: number } | null;
+  /** 目標の駅（到着駅）の乗降客数の山。地図の PEAK はこれを出す */
+  heatTarget: { x: number; y: number; z: number; name: string; v: number } | null;
   /** 目標のそば（2km 以内）でいちばん乗降の多い駅の熱の山（「熱の山のふもとが目標」） */
   heatNear: { x: number; y: number; z: number; name: string; v: number } | null;
   counts: { contourSeg: number; popCells: number; popTotal: number; railLines: number; subwayLines: number; riders: number; schools: number; crowd: number; crowdOnRoute: number; structures: number; cells: number; netLinks: number; crossings: number };
@@ -194,7 +196,7 @@ export function buildScene(frame: LocalFrame, demMin: number, areasIn: AreaIn[],
   }
 
   // ---------- 駅別乗降客数の「熱の山」（S12。見立て = SIM） ----------
-  let heatPeak: Built['heatPeak'] = null, heatNear: Built['heatNear'] = null;
+  let heatPeak: Built['heatPeak'] = null, heatNear: Built['heatNear'] = null, heatTarget: Built['heatTarget'] = null;
   {
     const cell = 250, NX = 220, NZ = 180, sig = 300;
     const x0 = target.station.x - (NX * cell) / 2, z0 = target.station.z - (NZ * cell) / 2;
@@ -240,6 +242,19 @@ export function buildScene(frame: LocalFrame, demMin: number, areasIn: AreaIn[],
       heatPeak = { x: px, y: 1600, z: pz, name: best.n, v: best.v };
       let nb: (typeof wideData.riders)[number] | null = null;
       for (const s of wideData.riders) { const [sx, sz] = frame.project(s.c[1], s.c[0]); if (Math.hypot(sx - target.school.x, sz - target.school.z) < 2000 && (!nb || s.v > nb.v)) nb = s; }
+      // 到着駅：同じ名前の駅を優先し、なければ到着駅に一番近い駅（800m 以内）
+      const stName = target.station.name.replace(/駅$/, '');
+      let ts: (typeof wideData.riders)[number] | null = null, td = Infinity;
+      for (const s of wideData.riders) {
+        const [sx, sz] = frame.project(s.c[1], s.c[0]);
+        const d = Math.hypot(sx - target.station.x, sz - target.station.z) - (s.n.replace(/駅$/, '') === stName ? 1e6 : 0);
+        if (d < td) { td = d; ts = s; }
+      }
+      if (ts && (td < 800 || td < -1e5)) {
+        const [sx, sz] = frame.project(ts.c[1], ts.c[0]);
+        const i = Math.min(NX - 1, Math.max(0, Math.round((sx - x0) / cell))), j = Math.min(NZ - 1, Math.max(0, Math.round((sz - z0) / cell)));
+        heatTarget = { x: sx, y: H(i, j) * 1600, z: sz, name: ts.n, v: ts.v };
+      }
       if (nb) {
         const [sx, sz] = frame.project(nb.c[1], nb.c[0]);
         const i = Math.min(NX - 1, Math.max(0, Math.round((sx - x0) / cell))), j = Math.min(NZ - 1, Math.max(0, Math.round((sz - z0) / cell)));
@@ -584,7 +599,7 @@ export function buildScene(frame: LocalFrame, demMin: number, areasIn: AreaIn[],
   journeyG.add(runner);
 
   return {
-    root, wide, journeyG, areas, clipFront, runner, wards, wardIdx, topWardIdx, heatPeak, heatNear, ground,
+    root, wide, journeyG, areas, clipFront, runner, wards, wardIdx, topWardIdx, heatPeak, heatNear, heatTarget, ground,
     counts: { contourSeg, popCells: wideData.pop.length, popTotal: (wide.userData as Record<string, number>).popTotal ?? 0, railLines, subwayLines, riders: wideData.riders.length, schools: wideData.schools.length, crowd, crowdOnRoute, structures, cells: corridor.nx * corridor.nz, netLinks, crossings },
   };
 }
