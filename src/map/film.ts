@@ -703,7 +703,7 @@ export class Film {
       fold: t < 108.5 ? 1 : 1 - ss(108.5, 109.3, t),
       dash: ph.key === 'punch' && t >= 94 && this.dash ? this.dash : undefined, dashT: t - 94,
       objective: ph.key === 'punch' && t < 94 && this.dash ? {
-        t: t - 88.4 + this.holdT, a: ss(88.4, 88.9, t) * (1 - ss(93.6, 94, t)), stamp: this.stampAt(t - 88.4 + this.holdT), stamps: this.pages.map((x) => x.stamp),
+        t: t - 88.4 + this.holdT, a: ss(88.4, 88.9, t) * (1 - ss(93.6, 94, t)), stamp: this.stampAt(t - 88.4 + this.holdT), stamps: this.pages.map((x) => x.stamp), seed: T.school.idx + 1,
         en: (T.school.en || S.schoolEn).toUpperCase(),
         address: (T.school.addressEn || T.school.address).toUpperCase(),
         code: `JHS-${String(T.school.idx + 1).padStart(3, '0')}`,
@@ -926,7 +926,7 @@ export class Film {
         popHere > 0 ? { ja: `学校のある500m四方に、${fmtInt(popHere)}人が暮らしているわ。`, en: `${fmtInt(popHere)} PEOPLE LIVE IN THIS 500 M MESH.`, stamp: `POP ${fmtInt(popHere)}` } : null,
         this.aerial ? { ja: `空から見ると、緑は${(this.aerial.green * 100).toFixed(1)}%。`, en: `GREEN ${(this.aerial.green * 100).toFixed(1)}% FROM ABOVE.`, stamp: `GREEN ${(this.aerial.green * 100).toFixed(1)}%` } : null,
         { ja: `1km以内に、ほかの中学校が${density[0].n}校。`, en: `${density[0].n} OTHER JUNIOR HIGHS WITHIN 1 KM.`, stamp: `JHS ${density[0].n} / 1KM` },
-        { ja: `標高${r(elev)}m。${Sx.entry.ja}から${(J.total / 1000).toFixed(1)}km。ここがゴールよ。`, en: `ELEV ${r(elev)} M. ${(J.total / 1000).toFixed(1)} KM FROM ${Sx.entry.name.toUpperCase()}. ROUTE COMPLETE.`, stamp: 'ROUTE COMPLETE' },
+        { ja: `${Sx.entry.ja}から${(J.total / 1000).toFixed(1)}km。ここがゴールよ。`, en: `${(J.total / 1000).toFixed(1)} KM FROM ${Sx.entry.name.toUpperCase()}. ROUTE COMPLETE.`, stamp: 'ROUTE COMPLETE' },
       ];
       this.pages = cand.filter((x): x is { ja: string; en: string; stamp: string } => !!x);
     }
