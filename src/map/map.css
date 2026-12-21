@@ -27,7 +27,9 @@ body.map-page { background: #000; margin: 0; height: 100vh; overflow: hidden; di
 #map-form.busy button { opacity: 0.5; pointer-events: none; }
 .map-page .suggest { border-color: rgba(216, 228, 238, 0.5); background: #0b1118; }
 .map-page .suggest li[aria-selected='true'], .map-page .suggest li:hover { background: rgba(255, 122, 38, 0.18); }
-#status { font-size: 13px; color: #ffb08a; min-height: 0; }
+/* パネルは高さ固定の縦並びなので、中身が縮んで下の要素に重ならないように */
+#mpanel > * { flex-shrink: 0; }
+#status { font-size: 13px; line-height: 1.5; color: #ffb08a; overflow-wrap: anywhere; }
 #status:empty { display: none; }
 
 #mp-target { border-left: 3px solid #f59e0b; padding: 4px 0 4px 10px; }
