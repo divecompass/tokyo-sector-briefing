@@ -28,6 +28,8 @@ export interface HudFrame {
   /** 「Found it.」の紹介場面（目標の学校：大きな名前・SPECTRAL ID の窓・TGT LOCK の行） */
   objective?: {
     t: number; a: number; en: string; address: string; code: string; src: string;
+    /** いまのページの判子（MUST TRY のような枠つきの文字） */
+    stamp?: { text: string; t: number; k: number }; stamps?: string[]; seed?: number;
     aerial: Aerial | null; views: HTMLCanvasElement[]; radar: number[]; radarLabels: string[];
     contour: [number, number, number, number][]; contourR: number;
     site: { k: string; v: number; max: number; unit: string }[]; waypoints: Waypoint[];
@@ -408,6 +410,34 @@ export function thermalColor(v: number) {
 }
 
 /** 目標の紹介：YouTube のリファレンス（OBJECTIVE ＋ 名前 ＋ SPECTRAL ID の窓 ＋ TGT LOCK）と同じ組み方。中身はすべてオープンデータの実際の 3D とデータ */
+/** 判子の置き場所：学校ごとの乱数で散らし、たがいに重ならず、中央の名前・下の字幕にもかからない位置を探す（結果は覚えておく） */
+const layoutCache = new Map<string, [number, number][]>();
+function stampLayout(g: CanvasRenderingContext2D, labels: string[], seed: number): [number, number][] {
+  const key = seed + '|' + labels.join('|');
+  const hit = layoutCache.get(key);
+  if (hit) return hit;
+  let s = (seed * 9301 + 49297) % 233280 || 1;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  g.font = `700 28px ${FONT}`;
+  const size = (l: string) => [[...l].reduce((p, c) => p + g.measureText(c).width + 6, -6) + 42 + 24, 52 + 24] as const; // 余白込み
+  const keepOut = [[600, 200, 1400, 520], [W / 2 - 420, H / 2 - 90, W / 2 + 420, H / 2 + 90], [560, 940, 1360, H]]; // 名前・中央の判子・字幕
+  const placed: [number, number, number, number][] = [];
+  const out: [number, number][] = [];
+  for (const l of labels) {
+    const [w, h] = size(l);
+    let best: [number, number] = [W / 2, H - 200];
+    for (let tries = 0; tries < 400; tries++) {
+      const cx = 60 + w / 2 + rnd() * (W - 120 - w), cy = 170 + h / 2 + rnd() * (900 - 170 - h);
+      const r = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+      const hitAny = [...placed, ...keepOut].some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+      if (!hitAny) { best = [cx, cy]; placed.push(r as [number, number, number, number]); break; }
+    }
+    out.push(best);
+  }
+  layoutCache.set(key, out);
+  return out;
+}
+
 function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['objective']>, frame: number) {
   const a = o.a, t = o.t, ae = o.aerial;
   const on = (d: number, k = 4) => Math.min(1, Math.max(0, (t - d) * k)) * a;
@@ -455,7 +485,7 @@ function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['obj
   const A1 = accent(); // OBJECTIVE
   const A2 = accent(); // 写真のロック枠
   const A3 = accent(); // VISUAL のロック枠
-  const A4 = accent(); // 区画の目印
+  const A4 = accent(); // いまのページの判子
 
   // ---- 上端：出典 ----
   text(g, o.src, 80, 50, 14, PALETTE.dim, 'left', on(0));
@@ -577,7 +607,7 @@ function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['obj
     if (!ae) return;
     photo(ae.segment, x, y, w, h);
     const s = Math.max(w / 480, h / 300), ox = x + (w - 480 * s) / 2, oy = y + (h - 300 * s) / 2;
-    g.fillStyle = A4;
+    g.fillStyle = PALETTE.pale;
     ae.marks.forEach(([mx, my], i) => { if (t > 1.2 + i * 0.12) { g.globalAlpha = a * 0.85; g.fillRect(ox + mx * 480 * s - 7, oy + my * 300 * s - 7, 14, 14); } });
     g.globalAlpha = a;
   });
@@ -610,5 +640,37 @@ function drawObjective(g: CanvasRenderingContext2D, o: NonNullable<HudFrame['obj
       text(g, w.label.slice(0, 22), 140, y, 14, PALETTE.line, 'left', al);
       text(g, w.status, 600, y, 13, w.status === 'LOCK' ? PALETTE.line : PALETTE.dim, 'right', al);
     });
+  }
+  // ---- 判子：ページごとに 1 つ。重ならないように学校ごとの乱数で散らし、出したものは最後まで残す。
+  //      最後の 1 つ（ROUTE COMPLETE）だけは画面中央の最前面に大きく ----
+  if (o.stamp && o.stamps) {
+    const n = o.stamps.length, last = n - 1;
+    const boxes = stampLayout(g, o.stamps.slice(0, last), o.seed ?? 1);
+    const draw = (label: string, cx: number, cy: number, size: number, cur: boolean, st: number) => {
+      const pop = 1 + Math.max(0, 0.18 - st) * 1.6;
+      const flick = cur && st < 0.25 && frame % 3 === 0 ? 0.4 : 1;
+      g.save();
+      g.translate(cx, cy); g.scale(pop, pop);
+      g.font = `700 ${size}px ${FONT}`;
+      const gap = size * 0.22;
+      const tw = [...label].reduce((p2, c) => p2 + g.measureText(c).width + gap, -gap);
+      const bw = tw + size * 1.5, bh = size * 1.85;
+      g.globalAlpha = 0.9 * a * flick; g.fillStyle = '#03060a'; g.fillRect(-bw / 2, -bh / 2, bw, bh);
+      g.globalAlpha = a * flick; g.strokeStyle = cur ? A4 : PALETTE.line; g.lineWidth = size > 40 ? 4 : 3; g.strokeRect(-bw / 2, -bh / 2, bw, bh);
+      g.fillStyle = cur ? A4 : '#f4f7fa'; g.textAlign = 'left'; g.textBaseline = 'middle';
+      let xx = -tw / 2;
+      for (const c of label) { g.fillText(c, xx, size * 0.06); xx += g.measureText(c).width + gap; }
+      g.restore();
+    };
+    for (let j = 0; j <= Math.min(o.stamp.k, last - 1); j++) {
+      const cur = j === o.stamp.k;
+      draw(o.stamps[j], boxes[j][0], boxes[j][1], 28, cur, cur ? o.stamp.t : 9);
+    }
+    if (o.stamp.k >= last) {
+      // 中央の最前面：まわりを少し落としてから大きく押す
+      g.globalAlpha = 0.35 * a; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+      draw(o.stamps[last], W / 2, H / 2, 64, true, o.stamp.t);
+    }
+    g.globalAlpha = 1; g.textBaseline = 'alphabetic';
   }
 }

@@ -56,6 +56,11 @@ export class Film {
   /** 出発駅から入るときは「海から上陸して歩く」区間（37〜46 秒）を飛ばす */
   readonly skip: [number, number] | null;
   readonly duration: number;
+  /** 学校紹介の延長：物語の時刻 HOLD_AT で止め、その間に紹介のナレーションを何ページか流す（再生時刻で HOLD_LEN 秒） */
+  readonly hold: [number, number] = [93.5, 15.5];
+  private holdT = 0;
+  /** 学校紹介のナレーション（日本語字幕・英語の RX・判子）。prepareDash で学校ごとの実データから作る */
+  pages: { ja: string; en: string; stamp: string }[] = [];
   /** 入口と目標の距離に合わせた広域カメラの倍率（竹芝〜渋谷 = 1） */
   private wideK = 1;
   hudMode: 'full' | 'panel' = 'full';
@@ -92,7 +97,7 @@ export class Film {
     this.tk = this.b.areas.find((a) => a.key === 'start')!;
     this.ao = this.b.areas.find((a) => a.key === 'goal')!;
     this.skip = journey.sc.sea ? null : [37, 46];
-    this.duration = DURATION - (this.skip ? this.skip[1] - this.skip[0] : 0);
+    this.duration = DURATION - (this.skip ? this.skip[1] - this.skip[0] : 0) + this.hold[1];
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.setPixelRatio(1);
@@ -421,16 +426,37 @@ export class Film {
     return [1 - th - nv, th, nv, nv > 0.5 ? 'NIGHT' : th > 0.5 ? 'THERMAL' : 'FUI'];
   }
 
+  static readonly PAGE0 = 4.4; // Found it. の長さ
+  static readonly PAGE = 2.3; // 1 ページの長さ
+  private stampAt(oT: number) {
+    const k = Math.floor((oT - Film.PAGE0) / Film.PAGE);
+    if (k < 0 || k >= this.pages.length) return undefined;
+    return { text: this.pages[k].stamp, t: oT - Film.PAGE0 - k * Film.PAGE, k };
+  }
+
   // ---------------- 1 フレーム描画 ----------------
   /** 再生時刻 → 物語の時刻（飛ばす区間を足す） */
-  storyT(tau: number) { return this.skip && tau >= this.skip[0] ? tau + this.skip[1] - this.skip[0] : tau; }
+  storyT(tau: number) {
+    const hs = this.holdStart();
+    if (tau >= hs + this.hold[1]) tau -= this.hold[1];
+    else if (tau >= hs) return this.hold[0];
+    return this.skip && tau >= this.skip[0] ? tau + this.skip[1] - this.skip[0] : tau;
+  }
   /** 物語の時刻 → 再生時刻 */
-  playT(t: number) { return this.skip && t >= this.skip[0] ? Math.max(this.skip[0], t - (this.skip[1] - this.skip[0])) : t; }
+  playT(t: number) {
+    const p = this.skip && t >= this.skip[0] ? Math.max(this.skip[0], t - (this.skip[1] - this.skip[0])) : t;
+    return t > this.hold[0] ? p + this.hold[1] : p;
+  }
+  /** 止める区間が始まる再生時刻 */
+  holdStart() { return this.skip ? this.hold[0] - (this.skip[1] - this.skip[0]) : this.hold[0]; }
+  /** 止めている間の経過秒（0〜HOLD_LEN） */
+  holdOf(tau: number) { return Math.min(this.hold[1], Math.max(0, tau - this.holdStart())); }
 
   render(tau: number) {
     tau = Math.min(Math.max(tau, 0), this.duration - 1e-3);
     const frame = Math.floor(tau * FPS);
     const t = this.storyT(tau);
+    this.holdT = this.holdOf(tau);
     let cam = this.camAt(t);
     if (this.free) cam = this.placeFree(this.free.pos, this.free.target);
     else this.placeCamera(cam);
@@ -640,8 +666,17 @@ export class Film {
         L(school, { text: 'TARGET', jp: T.school.name, accent: true });
         break;
     }
-    const [rx, rxT] = this.rx(t, rxl);
-    const sub = this.subtitle(t, { walk1, rem: Math.max(0, J.total - s) });
+    let [rx, rxT] = this.rx(t, rxl);
+    let sub = this.subtitle(t, { walk1, rem: Math.max(0, J.total - s) });
+    if (ph.key === 'punch' && t < 94 && this.pages.length) {
+      // 学校紹介：Found it. のあと、ページごとに字幕と RX を差し替える
+      const oT = t - 88.4 + this.holdT, k = Math.floor((oT - Film.PAGE0) / Film.PAGE);
+      if (k >= 0 && k < this.pages.length) {
+        const a0 = Film.PAGE0 + k * Film.PAGE, pt = oT - a0;
+        sub = { text: this.pages[k].ja, t: pt, a: 1 - ss(Film.PAGE - 0.2, Film.PAGE, pt) };
+        rx = this.pages[k].en; rxT = pt;
+      } else if (k >= this.pages.length) sub = undefined;
+    }
     // ウェイポイント（道のりの立ち寄り地点。通り過ぎたら CLEAR、次の 1 つが LOCK）
     const going = t >= 31 && t < 88.4;
     let lockSet = false;
@@ -668,7 +703,7 @@ export class Film {
       fold: t < 108.5 ? 1 : 1 - ss(108.5, 109.3, t),
       dash: ph.key === 'punch' && t >= 94 && this.dash ? this.dash : undefined, dashT: t - 94,
       objective: ph.key === 'punch' && t < 94 && this.dash ? {
-        t: t - 88.4, a: ss(88.4, 88.9, t) * (1 - ss(93.6, 94, t)),
+        t: t - 88.4 + this.holdT, a: ss(88.4, 88.9, t) * (1 - ss(93.6, 94, t)), stamp: this.stampAt(t - 88.4 + this.holdT), stamps: this.pages.map((x) => x.stamp), seed: T.school.idx + 1,
         en: (T.school.en || S.schoolEn).toUpperCase(),
         address: (T.school.addressEn || T.school.address).toUpperCase(),
         code: `JHS-${String(T.school.idx + 1).padStart(3, '0')}`,
@@ -729,7 +764,7 @@ export class Film {
       [80.5, 82.9, 'Crowd everywhere.'],
       [83.0, 84.8, 'Weaving through.'],
       [85.0, 88.1, `目標まで、あと${r10(v.rem)}m。`],
-      [88.3, 93.8, `Found it. ${S.school}.`],
+      [88.3, 88.4 + Film.PAGE0 - 0.1, `Found it. ${S.school}.`],
       [94, 99.8, '解析の窓は15枚。数字はすべてオープンデータから。'],
       [100.3, 107.9, mine && top ? `${mine.name}の中学校は${mine.count}校。一番多いのは${top.name}の${top.count}校。` : '23区の中学校の数を比べるわ。'],
       [108.2, 112.4, '以上。いってらっしゃい。'],
@@ -875,6 +910,26 @@ export class Film {
       { k: 'ELEV', v: elev, max: Math.max(elev, 80), unit: 'M' },
       ...(this.aerial ? [{ k: 'GREEN PX', v: this.aerial.green * 100, max: 100, unit: '%' }] : []),
     ];
+    {
+      const Sx = J.sc, LZ = Sx.legs[Sx.legs.length - 1];
+      const nm = T.school.name;
+      const kind = /^(.{1,5}?[区市町村]立|都立)/.test(nm) ? 'PUBLIC' : /^(国立|筑波大学|東京学芸大学|お茶の水女子大学|東京大学|東京工業大学)/.test(nm) ? 'NATIONAL' : 'PRIVATE';
+      const owner = nm.match(/^(.{1,5}?[区市町村]立|都立)/)?.[1] ?? '';
+      const kindJa = kind === 'PUBLIC' ? `${owner}の公立中学校` : kind === 'NATIONAL' ? '国立大学の附属中学校' : '私立の中学校';
+      const town = T.school.address.replace(T.school.ward, '').replace(/[\d０-９一二三四五六七八九十].*$/, '');
+      const w2 = Math.round((this.legLen('walk', 1) || this.legLen('walk', 0)) / 10) * 10;
+      const r = (x: number) => fmtInt(Math.round(x));
+      const cand: ({ ja: string; en: string; stamp: string } | null)[] = [
+        { ja: `${T.school.ward}${town}。${LZ.to.n}駅から歩いて${fmtInt(w2)}m。`, en: `${(T.school.addressEn.split(',')[1] ?? wardEn(T.school.ward)).trim().toUpperCase()} // ${fmtInt(w2)} M FROM ${LZ.to.en.toUpperCase()} STN.`, stamp: `${fmtInt(w2)}M WALK` },
+        { ja: `${kindJa}よ。`, en: `${kind} JUNIOR HIGH SCHOOL.`, stamp: kind },
+        hs.length ? { ja: `まわりの建物は${fmtInt(hs.length)}棟。一番高いのは${r(sorted[sorted.length - 1])}m。`, en: `${fmtInt(hs.length)} BUILDINGS AROUND. TALLEST ${r(sorted[sorted.length - 1])} M.`, stamp: `BLDG ${fmtInt(hs.length)}` } : null,
+        popHere > 0 ? { ja: `学校のある500m四方に、${fmtInt(popHere)}人が暮らしているわ。`, en: `${fmtInt(popHere)} PEOPLE LIVE IN THIS 500 M MESH.`, stamp: `POP ${fmtInt(popHere)}` } : null,
+        this.aerial ? { ja: `空から見ると、緑は${(this.aerial.green * 100).toFixed(1)}%。`, en: `GREEN ${(this.aerial.green * 100).toFixed(1)}% FROM ABOVE.`, stamp: `GREEN ${(this.aerial.green * 100).toFixed(1)}%` } : null,
+        { ja: `1km以内に、ほかの中学校が${density[0].n}校。`, en: `${density[0].n} OTHER JUNIOR HIGHS WITHIN 1 KM.`, stamp: `JHS ${density[0].n} / 1KM` },
+        { ja: `${Sx.entry.ja}から${(J.total / 1000).toFixed(1)}km。ここがゴールよ。`, en: `${(J.total / 1000).toFixed(1)} KM FROM ${Sx.entry.name.toUpperCase()}. ROUTE COMPLETE.`, stamp: 'ROUTE COMPLETE' },
+      ];
+      this.pages = cand.filter((x): x is { ja: string; en: string; stamp: string } => !!x);
+    }
     const S = J.sc;
     const card: [string, string][] = [
       ['NAME', T.school.name], ['WARD', T.school.ward], ['LAT', T.school.lat.toFixed(5)], ['LNG', T.school.lng.toFixed(5)],

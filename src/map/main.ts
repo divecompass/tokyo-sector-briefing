@@ -187,7 +187,7 @@ async function prepare(opt: { school?: string; from?: string } = {}) {
   ];
   $('#credits-list').innerHTML = credits.map((c) => `<li>${esc(c)}</li>`).join('');
   status('音を作っています…');
-  soundtrack = cutAudio(await renderSoundtrack(), film.skip);
+  soundtrack = holdAudio(cutAudio(await renderSoundtrack(), film.skip), film.holdStart(), film.hold[1]);
   document.title = `${MAP_SERVICE.name} — ${sc.school}`;
   current = { school: schoolName, from };
   showRoute(sc, journey.total, goalSt);
@@ -211,6 +211,23 @@ function cutAudio(buf: AudioBuffer, skip: [number, number] | null): AudioBuffer 
     o.set(s.subarray(0, a));
     o.set(s.subarray(b), a);
     for (let i = 0; i < x && a - x + i >= 0; i++) { const f = i / x; o[a - x + i] = s[a - x + i] * (1 - f) + s[b - x + i] * f; }
+  }
+  return out;
+}
+
+/** 学校紹介を延ばした区間の音：止める直前の 2 秒をくり返して差し込む（つなぎ目は 50ms で重ねる） */
+function holdAudio(buf: AudioBuffer, at: number, len: number): AudioBuffer {
+  const r = buf.sampleRate, a = Math.floor(at * r), n = Math.floor(len * r), seg = Math.floor(2 * r), x = Math.floor(0.05 * r);
+  const out = new AudioBuffer({ length: buf.length + n, numberOfChannels: buf.numberOfChannels, sampleRate: r });
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const s = buf.getChannelData(ch), o = out.getChannelData(ch);
+    o.set(s.subarray(0, a));
+    for (let i = 0; i < n; i++) {
+      const p = i % seg, v = s[a - seg + p] ?? 0;
+      const f = p < x ? p / x : 1;
+      o[a + i] = p < x ? v * f + (s[a - x + p] ?? 0) * (1 - f) : v;
+    }
+    o.set(s.subarray(a), a + n);
   }
   return out;
 }
